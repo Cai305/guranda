@@ -1,0 +1,29 @@
+# Guranda API on the Hostinger VPS, served by the existing Traefik
+# (/docker/traefik, host network, Let's Encrypt resolver "letsencrypt")
+# and backed by the existing Postgres (/docker/postgresql-ioqs).
+services:
+  api:
+    build:
+      context: ./src
+      dockerfile: ../Dockerfile
+    image: guranda-api:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - uploads:/app/apps/api/uploads
+    networks:
+      - db
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.guranda-api.rule=Host(`srv2281073.hstgr.cloud`)
+      - traefik.http.routers.guranda-api.entrypoints=websecure
+      - traefik.http.routers.guranda-api.tls.certresolver=letsencrypt
+      - traefik.http.services.guranda-api.loadbalancer.server.port=3001
+
+networks:
+  db:
+    name: postgresql-ioqs_default
+    external: true
+
+volumes:
+  uploads:

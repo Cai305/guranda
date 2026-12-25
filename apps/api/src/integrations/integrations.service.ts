@@ -18,7 +18,7 @@ import { verifyTelegramBotToken, getTelegramUpdates } from './adapters/telegram.
 import { verifyWhatsAppCredentials } from './adapters/whatsapp.adapter';
 
 const STATE_PURPOSE = 'integration-oauth-state';
-const API_PUBLIC_URL = process.env.API_PUBLIC_URL || 'https://guranda.onrender.com';
+const API_PUBLIC_URL = process.env.API_PUBLIC_URL || 'https://srv2281073.hstgr.cloud';
 
 // The `'telegram'` and `'whatsapp'` string literals here are intentionally
 // NOT part of IntegrationProvider (see oauth-providers.ts) — neither
