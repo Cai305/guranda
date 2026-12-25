@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy the latest Guranda API from GitHub main
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/guranda/deploy.sh
+TimeoutStartSec=45min
+Nice=10
