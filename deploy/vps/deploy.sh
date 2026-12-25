@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Pull-based auto-deploy for the Guranda API on the VPS.
+# Pull-based auto-deploy for Guranda on the VPS (api, web app, website).
 #
 # guranda-deploy.timer runs this every couple of minutes. When origin/main has
-# a commit that isn't deployed yet it rebuilds the image and restarts the API,
-# and rolls back to the previous image if the new one doesn't come up healthy.
+# a commit that isn't deployed yet, it rebuilds whichever of the three services
+# actually changed. The API is health-checked and rolled back to the previous
+# image if the new one doesn't come up; the web app and website are static or
+# non-critical, so a failed build there just keeps the version already running.
 # The repo is public, so no credentials are needed to pull it.
 set -uo pipefail
 
@@ -41,6 +43,18 @@ else
 fi
 sha=$(git -C "$APP_DIR/repo" rev-parse HEAD)
 
+# A service is rebuilt only when the files it is built from changed.
+tree_key() {
+  {
+    case "$1" in
+      api)  git -C "$APP_DIR/repo" rev-parse "$sha:apps/api" "$sha:packages/types" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile" ;;
+      web)  git -C "$APP_DIR/repo" rev-parse "$sha:apps/mobile" "$sha:packages/types" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile.web" "$sha:deploy/vps/nginx-spa.conf" ;;
+      site) git -C "$APP_DIR/repo" rev-parse "$sha:website" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile.site" ;;
+    esac
+  } | tr '\n' ' ' | sha256sum | cut -c1-16
+}
+needs_build() { [ "$(tree_key "$1")" != "$(cat "$APP_DIR/.key-$1" 2>/dev/null)" ]; }
+
 rm -rf "$APP_DIR/src.new"
 mkdir "$APP_DIR/src.new"
 git -C "$APP_DIR/repo" archive "$sha" | tar -x -C "$APP_DIR/src.new" || { log "archive failed"; exit 1; }
@@ -50,42 +64,63 @@ cp -f "$APP_DIR/docker-compose.yml" "$APP_DIR/docker-compose.yml.prev" 2>/dev/nu
 cp -f "$APP_DIR/src.new/deploy/vps/Dockerfile" "$APP_DIR/Dockerfile"
 cp -f "$APP_DIR/src.new/deploy/vps/docker-compose.yml" "$APP_DIR/docker-compose.yml"
 
-if docker image inspect guranda-api:latest >/dev/null 2>&1; then
-  docker tag guranda-api:latest guranda-api:previous
-fi
-
 rm -rf "$APP_DIR/src.old"
 [ -d "$APP_DIR/src" ] && mv "$APP_DIR/src" "$APP_DIR/src.old"
 mv "$APP_DIR/src.new" "$APP_DIR/src"
 
-if ! docker compose build api >>"$LOG" 2>&1; then
-  log "BUILD FAILED for $sha, keeping the running version"
-  echo "$sha" > .failed-sha
-  exit 1
-fi
+# ---- API: health-checked, with rollback --------------------------------------
+if needs_build api; then
+  if docker image inspect guranda-api:latest >/dev/null 2>&1; then
+    docker tag guranda-api:latest guranda-api:previous
+  fi
 
-docker compose up -d api >>"$LOG" 2>&1
-
-healthy() {
-  docker compose exec -T api node -e \
-    "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" \
-    >/dev/null 2>&1
-}
-
-start=$SECONDS
-until healthy; do
-  if [ $((SECONDS - start)) -ge "$HEALTH_TIMEOUT" ]; then
-    log "NEW VERSION $sha NEVER BECAME HEALTHY, rolling back"
-    docker logs --tail 40 "$(docker compose ps -aq api)" >>"$LOG" 2>&1
+  if ! docker compose build api >>"$LOG" 2>&1; then
+    log "API BUILD FAILED for $sha, keeping the running version"
     echo "$sha" > .failed-sha
-    if docker image inspect guranda-api:previous >/dev/null 2>&1; then
-      docker tag guranda-api:previous guranda-api:latest
-      docker compose up -d --no-build api >>"$LOG" 2>&1
-      log "rolled back to the previous image"
-    fi
     exit 1
   fi
-  sleep 5
+
+  docker compose up -d api >>"$LOG" 2>&1
+
+  healthy() {
+    docker compose exec -T api node -e \
+      "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" \
+      >/dev/null 2>&1
+  }
+
+  start=$SECONDS
+  until healthy; do
+    if [ $((SECONDS - start)) -ge "$HEALTH_TIMEOUT" ]; then
+      log "NEW API $sha NEVER BECAME HEALTHY, rolling back"
+      docker logs --tail 40 "$(docker compose ps -aq api)" >>"$LOG" 2>&1
+      echo "$sha" > .failed-sha
+      if docker image inspect guranda-api:previous >/dev/null 2>&1; then
+        docker tag guranda-api:previous guranda-api:latest
+        docker compose up -d --no-build api >>"$LOG" 2>&1
+        log "rolled back to the previous API image"
+      fi
+      exit 1
+    fi
+    sleep 5
+  done
+  tree_key api > .key-api
+  log "API $sha healthy"
+else
+  log "API unchanged, skipping its rebuild"
+fi
+
+# ---- Web app and website: best effort ----------------------------------------
+for svc in web site; do
+  if needs_build "$svc"; then
+    log "building $svc"
+    if docker compose build "$svc" >>"$LOG" 2>&1; then
+      tree_key "$svc" > ".key-$svc"
+    else
+      log "BUILD FAILED for $svc, keeping the version already running"
+      continue
+    fi
+  fi
+  docker compose up -d --no-build "$svc" >>"$LOG" 2>&1 || log "could not start $svc"
 done
 
 echo "$sha" > .deployed-sha

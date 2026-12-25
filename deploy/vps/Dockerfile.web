@@ -1,0 +1,24 @@
+# Guranda web app (Expo web export) served as static files by nginx.
+# Build context is a `git archive` of the repo root. A clean container build has
+# no Metro cache, so apps/mobile/.env.production (the VPS API address) is what
+# gets compiled in.
+FROM node:22-bookworm-slim AS build
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY . .
+
+RUN npm ci --include=dev -w mobile -w @mxit2/types --include-workspace-root --no-audit --no-fund
+RUN npm run build -w @mxit2/types
+
+WORKDIR /app/apps/mobile
+ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=6144
+RUN npx expo export --platform web --output-dir /out
+
+FROM nginx:1.27-alpine
+COPY --from=build /out /usr/share/nginx/html
+COPY deploy/vps/nginx-spa.conf /etc/nginx/conf.d/default.conf
+EXPOSE 80

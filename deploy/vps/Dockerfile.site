@@ -1,0 +1,19 @@
+# Guranda marketing website (Next.js). Build context is a `git archive` of the
+# repo root. ADMIN_API_KEY / ADMIN_API_BASE / API_BASE are runtime settings
+# supplied by docker-compose.
+FROM node:22-bookworm-slim
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY . .
+
+RUN npm ci --include=dev -w website --include-workspace-root --no-audit --no-fund
+
+WORKDIR /app/website
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+RUN npm run build
+EXPOSE 3000
+CMD ["npm", "start"]

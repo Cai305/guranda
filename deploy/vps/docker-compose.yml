@@ -1,6 +1,10 @@
-# Guranda API on the Hostinger VPS, served by the existing Traefik
+# Guranda on the Hostinger VPS, served by the existing Traefik
 # (/docker/traefik, host network, Let's Encrypt resolver "letsencrypt")
 # and backed by the existing Postgres (/docker/postgresql-ioqs).
+#
+#   api   -> https://srv2281073.hstgr.cloud
+#   web   -> https://app.watercoolerhub.co.za      (the app, Expo web export)
+#   site  -> https://website.watercoolerhub.co.za  (marketing website)
 services:
   api:
     build:
@@ -19,6 +23,41 @@ services:
       - traefik.http.routers.guranda-api.entrypoints=websecure
       - traefik.http.routers.guranda-api.tls.certresolver=letsencrypt
       - traefik.http.services.guranda-api.loadbalancer.server.port=3001
+
+  web:
+    build:
+      context: ./src
+      dockerfile: deploy/vps/Dockerfile.web
+    image: guranda-web:latest
+    restart: unless-stopped
+    networks:
+      - db
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.guranda-web.rule=Host(`app.watercoolerhub.co.za`)
+      - traefik.http.routers.guranda-web.entrypoints=websecure
+      - traefik.http.routers.guranda-web.tls.certresolver=letsencrypt
+      - traefik.http.services.guranda-web.loadbalancer.server.port=80
+
+  site:
+    build:
+      context: ./src
+      dockerfile: deploy/vps/Dockerfile.site
+    image: guranda-site:latest
+    restart: unless-stopped
+    environment:
+      # ADMIN_API_KEY is read from the project's .env (the same key the API uses).
+      ADMIN_API_KEY: ${ADMIN_API_KEY}
+      ADMIN_API_BASE: http://api:3001
+      API_BASE: http://api:3001
+    networks:
+      - db
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.guranda-site.rule=Host(`website.watercoolerhub.co.za`)
+      - traefik.http.routers.guranda-site.entrypoints=websecure
+      - traefik.http.routers.guranda-site.tls.certresolver=letsencrypt
+      - traefik.http.services.guranda-site.loadbalancer.server.port=3000
 
 networks:
   db:
