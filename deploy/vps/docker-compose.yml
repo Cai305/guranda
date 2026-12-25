@@ -1,10 +1,17 @@
-# Guranda on the Hostinger VPS, served by the existing Traefik
-# (/docker/traefik, host network, Let's Encrypt resolver "letsencrypt")
-# and backed by the existing Postgres (/docker/postgresql-ioqs).
+# Guranda on the Hostinger VPS.
+#
+# Routing is done by Coolify's proxy (container `coolify-proxy`, Traefik v3,
+# owns ports 80/443, entrypoints `http`/`https`, cert resolver `letsencrypt`).
+# It only discovers containers that are on the external `coolify` network and
+# carry traefik labels, so each public service joins that network. The API also
+# joins the existing Postgres network.
 #
 #   api   -> https://srv2281073.hstgr.cloud
 #   web   -> https://app.watercoolerhub.co.za      (the app, Expo web export)
 #   site  -> https://website.watercoolerhub.co.za  (marketing website)
+#
+# Everything here is managed by deploy.sh; Coolify itself is not involved beyond
+# its proxy, and its own apps are untouched.
 services:
   api:
     build:
@@ -16,12 +23,22 @@ services:
     volumes:
       - uploads:/app/apps/api/uploads
     networks:
-      - db
+      internal:
+        # Unique name so the website never resolves another app's "api".
+        aliases: [guranda-api]
+      db: {}
+      coolify: {}
     labels:
       - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.guranda-api-http.entrypoints=http
+      - traefik.http.routers.guranda-api-http.rule=Host(`srv2281073.hstgr.cloud`)
+      - traefik.http.routers.guranda-api-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.guranda-api.entrypoints=https
       - traefik.http.routers.guranda-api.rule=Host(`srv2281073.hstgr.cloud`)
-      - traefik.http.routers.guranda-api.entrypoints=websecure
+      - traefik.http.routers.guranda-api.tls=true
       - traefik.http.routers.guranda-api.tls.certresolver=letsencrypt
+      - traefik.http.routers.guranda-api.service=guranda-api
       - traefik.http.services.guranda-api.loadbalancer.server.port=3001
 
   web:
@@ -31,12 +48,18 @@ services:
     image: guranda-web:latest
     restart: unless-stopped
     networks:
-      - db
+      - coolify
     labels:
       - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.guranda-web-http.entrypoints=http
+      - traefik.http.routers.guranda-web-http.rule=Host(`app.watercoolerhub.co.za`)
+      - traefik.http.routers.guranda-web-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.guranda-web.entrypoints=https
       - traefik.http.routers.guranda-web.rule=Host(`app.watercoolerhub.co.za`)
-      - traefik.http.routers.guranda-web.entrypoints=websecure
+      - traefik.http.routers.guranda-web.tls=true
       - traefik.http.routers.guranda-web.tls.certresolver=letsencrypt
+      - traefik.http.routers.guranda-web.service=guranda-web
       - traefik.http.services.guranda-web.loadbalancer.server.port=80
 
   site:
@@ -48,20 +71,31 @@ services:
     environment:
       # ADMIN_API_KEY is read from the project's .env (the same key the API uses).
       ADMIN_API_KEY: ${ADMIN_API_KEY}
-      ADMIN_API_BASE: http://api:3001
-      API_BASE: http://api:3001
+      ADMIN_API_BASE: http://guranda-api:3001
+      API_BASE: http://guranda-api:3001
     networks:
-      - db
+      - internal
+      - coolify
     labels:
       - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.guranda-site-http.entrypoints=http
+      - traefik.http.routers.guranda-site-http.rule=Host(`website.watercoolerhub.co.za`)
+      - traefik.http.routers.guranda-site-http.middlewares=redirect-to-https@file
+      - traefik.http.routers.guranda-site.entrypoints=https
       - traefik.http.routers.guranda-site.rule=Host(`website.watercoolerhub.co.za`)
-      - traefik.http.routers.guranda-site.entrypoints=websecure
+      - traefik.http.routers.guranda-site.tls=true
       - traefik.http.routers.guranda-site.tls.certresolver=letsencrypt
+      - traefik.http.routers.guranda-site.service=guranda-site
       - traefik.http.services.guranda-site.loadbalancer.server.port=3000
 
 networks:
+  internal: {}
   db:
     name: postgresql-ioqs_default
+    external: true
+  coolify:
+    name: coolify
     external: true
 
 volumes:

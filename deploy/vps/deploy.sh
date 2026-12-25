@@ -107,6 +107,8 @@ if needs_build api; then
   log "API $sha healthy"
 else
   log "API unchanged, skipping its rebuild"
+  # Apply any compose-only change (labels, networks, env). A no-op when nothing differs.
+  docker compose up -d --no-build api >>"$LOG" 2>&1 || log "could not apply compose config to api"
 fi
 
 # ---- Web app and website: best effort ----------------------------------------
