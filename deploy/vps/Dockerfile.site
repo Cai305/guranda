@@ -12,6 +12,11 @@ COPY . .
 
 RUN npm ci --include=dev -w website --include-workspace-root --no-audit --no-fund
 
+# The lockfile was written on Windows, so it lacks the Linux builds of the CSS
+# toolchain native modules; install them explicitly (versions match the lockfile).
+RUN npm install --no-save --no-audit --no-fund -w website \
+    lightningcss-linux-x64-gnu@1.32.0 @tailwindcss/oxide-linux-x64-gnu@4.3.3
+
 WORKDIR /app/website
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 RUN npm run build
