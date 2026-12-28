@@ -1,16 +1,23 @@
 import {
+  BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
   Post,
   Patch,
+  Put,
   Request,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { randomUUID } from 'crypto';
 import { LiveService } from './live.service';
 import { LiveGateway } from './live.gateway';
+import { LivePromptsService } from './live-prompts.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 
 @Controller('live')
@@ -18,6 +25,7 @@ export class LiveController {
   constructor(
     private readonly liveService: LiveService,
     private readonly liveGateway: LiveGateway,
+    private readonly prompts: LivePromptsService,
   ) {}
 
   // Public, unauthenticated feed — viewerId only tweaks personalization
@@ -41,7 +49,13 @@ export class LiveController {
   async goLive(
     @Request() req: any,
     @Body()
-    body: { title: string; categoryId: string; conversationTopic?: string },
+    body: {
+      title: string;
+      categoryId: string;
+      conversationTopic?: string;
+      liveType?: string;
+      platformId?: string;
+    },
   ) {
     return this.liveService.goLive(
       req.user.userId,
@@ -49,6 +63,7 @@ export class LiveController {
       body.title,
       body.categoryId,
       body.conversationTopic,
+      { liveType: body.liveType, platformId: body.platformId },
     );
   }
 
@@ -62,8 +77,66 @@ export class LiveController {
   @Post('rooms/:id/end')
   async endRoom(@Request() req: any, @Param('id') id: string) {
     const { roomName } = await this.liveService.end(id, req.user.userId);
+    await this.prompts.closeAllForRoom(id).catch(() => {});
     this.liveGateway.broadcastRoomEnded(roomName);
     return { success: true };
+  }
+
+  // ── Live questions (prepared by the host, answered with one tap) ─────────
+  @UseGuards(JwtAuthGuard)
+  @Get('rooms/:id/prompts')
+  listPrompts(@Request() req: any, @Param('id') id: string) {
+    return this.prompts.list(req.user.userId, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('rooms/:id/prompts')
+  createPrompt(@Request() req: any, @Param('id') id: string, @Body() body: any) {
+    return this.prompts.create(req.user.userId, id, body ?? {});
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('rooms/:id/prompts/active')
+  activePrompt(@Request() req: any, @Param('id') id: string) {
+    return this.prompts.activeFor(req.user.userId, id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('prompts/:promptId')
+  updatePrompt(@Request() req: any, @Param('promptId') promptId: string, @Body() body: any) {
+    return this.prompts.update(req.user.userId, promptId, body ?? {});
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('prompts/:promptId')
+  deletePrompt(@Request() req: any, @Param('promptId') promptId: string) {
+    return this.prompts.remove(req.user.userId, promptId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('prompts/:promptId/open')
+  openPrompt(@Request() req: any, @Param('promptId') promptId: string) {
+    return this.prompts.open(req.user.userId, promptId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('prompts/:promptId/close')
+  closePrompt(@Request() req: any, @Param('promptId') promptId: string) {
+    return this.prompts.close(req.user.userId, promptId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('prompts/:promptId/view')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  viewPrompt(@Request() req: any, @Param('promptId') promptId: string) {
+    return this.prompts.markViewed(req.user.userId, promptId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('prompts/:promptId/respond')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  respondPrompt(@Request() req: any, @Param('promptId') promptId: string, @Body() body: { choices?: number[] }) {
+    return this.prompts.respond(req.user.userId, promptId, body?.choices);
   }
 
   // ── Conversation Live ────────────────────────────────────────────────────
@@ -551,6 +624,103 @@ export class LiveController {
     @Body('userId') userId: string,
   ) {
     return this.liveService.revokeModerator(req.user.userId, id, userId);
+  }
+
+  // ── Watercooler shared state + signals ──────────────────────────────────
+  // State (current slide, song, offer, stock...) is written by the host or a
+  // moderator and broadcast to everyone in the room.
+  @UseGuards(JwtAuthGuard)
+  @Put('rooms/:id/wc-state')
+  async setWcState(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { patch?: Record<string, unknown> },
+  ) {
+    const room = await this.liveService.requireStaff(id, req.user.userId);
+    const patch = body?.patch;
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw new BadRequestException('patch must be an object');
+    }
+    if (JSON.stringify(patch).length > 8000) throw new BadRequestException('That update is too large');
+    return this.liveGateway.patchWcState(room.roomName, patch);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('rooms/:id/wc-state')
+  async getWcState(@Request() req: any, @Param('id') id: string) {
+    const room = await this.liveService.requireLiveViewer(id, req.user.userId);
+    return this.liveGateway.getWcState(room.roomName);
+  }
+
+  // A viewer (or moderator) tells the host and moderators something: a song
+  // request, a raised hand, "I am lost", "tell the host the sound is low".
+  // Delivered only to the staff socket room, so other viewers never see it.
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 40, ttl: 60_000 } })
+  @Post('rooms/:id/wc-signal')
+  async sendWcSignal(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { kind?: string; data?: Record<string, unknown> },
+  ) {
+    const room = await this.liveService.requireLiveViewer(id, req.user.userId);
+    const kind = typeof body?.kind === 'string' ? body.kind.slice(0, 32) : '';
+    if (!kind) throw new BadRequestException('kind is required');
+    const data = body?.data && typeof body.data === 'object' ? body.data : {};
+    if (JSON.stringify(data).length > 2000) throw new BadRequestException('That message is too long');
+    const signal = {
+      id: randomUUID(),
+      kind,
+      data,
+      from: { userId: req.user.userId, name: req.user.username },
+      ts: Date.now(),
+    };
+    this.liveGateway.sendStaffSignal(room.roomName, signal);
+    return { id: signal.id };
+  }
+
+  // ── Chat commands (@host / @all / @mods) ───────────────────────────────
+  // Authenticated on purpose: socket chat does not verify who is typing, and
+  // @all must be host-only.
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Post('rooms/:id/mention')
+  async sendMention(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { command?: string; text?: string },
+  ) {
+    const command = String(body?.command || '').toLowerCase().replace(/^@/, '');
+    const text = String(body?.text || '').trim();
+    if (!text) throw new BadRequestException('Write something after the command');
+    if (text.length > 300) throw new BadRequestException('That message is too long');
+    const who = await this.liveService.authorizeMention(req.user.userId, id, command);
+    if (this.liveGateway.isMuted(who.roomName, req.user.userId)) {
+      throw new ForbiddenException('You are muted in this live');
+    }
+    return this.liveGateway.emitMention(who.roomName, {
+      senderId: req.user.userId,
+      senderName: who.senderName,
+      text,
+      command,
+      role: who.role,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('rooms/:id/mention-rules')
+  async getMentionRules(@Param('id') id: string) {
+    return this.liveService.getMentionRules(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put('rooms/:id/mention-rules')
+  async setMentionRules(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { host?: string; mods?: string },
+  ) {
+    return this.liveService.setMentionRules(req.user.userId, id, body ?? {});
   }
 
   @UseGuards(JwtAuthGuard)

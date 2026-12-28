@@ -47,6 +47,9 @@ model User {
   usernameBids                 UsernameBid[]              @relation("usernameBids")
   adCampaigns                  AdCampaign[]
   createdAt                    DateTime                   @default(now())
+  platform                     Platform?                  @relation("platformOwner")
+  platformFollows              PlatformFollower[]
+  platformTeam                 PlatformTeamMember[]
   profile                      UserProfile?
   wallet                       Wallet?
   depositRequests              DepositRequest[]
@@ -986,6 +989,22 @@ model LiveRoom {
   // Dating Live — the pair currently on stage.
   featuredApplicantAId String?
   featuredApplicantBId String?
+
+  // Watercooler live types: 'chat' | 'qa' | 'panel' | 'class' | 'shop' |
+  // 'music' | 'audio' | 'game'. Maps onto categoryId (the existing host /
+  // viewer tools) but is what the new pickers, lists and Platform pages show.
+  liveType     String?
+  // The Platform (creator channel) this live belongs to, when it was started
+  // from one. Past lives, the weekly plan and the team all hang off this.
+  platformId   String?
+  platform     Platform? @relation(fields: [platformId], references: [id], onDelete: SetNull)
+  // How many viewers joined — shown on Past lives ("112 watched").
+  watched      Int       @default(0)
+  // The host removed this live from their Past lives list.
+  savedHidden  Boolean   @default(false)
+  // Who may use each chat @command in this live: {host, mods} -> EVERYONE | STAFF | HOST | OFF.
+  // @all is always host-only and is not stored. Null = defaults.
+  mentionRules Json?
 
   quizzes           LiveQuiz[]
   polls             LivePoll[]
@@ -5067,4 +5086,113 @@ model ConnectorProvider {
   docsUrl      String?
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @default(now()) @updatedAt
+}
+
+// ── Platforms (Watercooler) ───────────────────────────────────────────────
+// A creator's recurring channel: one per user. Holds what they go live with,
+// the weekly plan, who follows, and the helpers (team) who look after chat.
+model Platform {
+  id          String   @id @default(uuid())
+  ownerId     String   @unique
+  owner       User     @relation("platformOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  about       String   @default("")
+  colorIdx    Int      @default(0)
+  // Live type keys this platform goes live with (see LiveRoom.liveType).
+  liveTypes   String[]
+  // 7 entries, Monday first: null for a day off, else { type: string, t: number }
+  // where t is half-hours since midnight (0-47).
+  plan        Json     @default("[]")
+  repeatWeekly Boolean @default(true)
+  // Followers get a reminder 15 minutes before a planned live.
+  remindFollowers Boolean @default(true)
+  // 'EVERYONE' | 'FOLLOWERS' | 'INVITED'
+  whoCanWatch String   @default("EVERYONE")
+  saveLives   Boolean  @default(true)
+  captions    Boolean  @default(true)
+  // On a break: plan on hold, followers are told the host is away.
+  onBreak     Boolean  @default(false)
+  // yyyy-mm-dd of a night the owner skipped ("Skip tonight").
+  skippedOn   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  followers   PlatformFollower[]
+  team        PlatformTeamMember[]
+  rooms       LiveRoom[]
+}
+
+model PlatformFollower {
+  platformId String
+  platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // This follower asked to be reminded about the next live.
+  remind     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@id([platformId, userId])
+}
+
+model PlatformTeamMember {
+  id         String   @id @default(uuid())
+  platformId String
+  platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // 'REQUESTED' (they asked to help) | 'MEMBER'
+  status     String   @default("MEMBER")
+  canModerateChat       Boolean @default(true)
+  canMuteRemove         Boolean @default(true)
+  canBlockEverywhere    Boolean @default(false)
+  canEditPlan           Boolean @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([platformId, userId])
+}
+
+// ── Live questions: prepared by the host, fired manually or at a set minute of
+// the live, answered with one tap. Works in every kind of live. ───────────────
+model LivePrompt {
+  id             String               @id @default(uuid())
+  roomId         String
+  question       String
+  kind           String               @default("SINGLE") // SINGLE | MULTI
+  options        String[]
+  correctIndexes Int[] // empty = an opinion question; set = a quiz with right answers
+  timeLimitSec   Int? // null = stays open until the host closes it
+  showResults    String               @default("LIVE") // LIVE | AFTER | HOST: who sees the numbers, and when
+  allowChange    Boolean              @default(false)
+  fireAtMin      Int? // minutes after the live starts; null = the host opens it by hand
+  status         String               @default("DRAFT") // DRAFT | OPEN | CLOSED
+  position       Int                  @default(0)
+  audience       Int                  @default(0) // people in the live when it opened
+  openedAt       DateTime?
+  closedAt       DateTime?
+  createdAt      DateTime             @default(now())
+  views          LivePromptView[]
+  responses      LivePromptResponse[]
+
+  @@index([roomId, status])
+}
+
+model LivePromptView {
+  promptId String
+  prompt   LivePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  userId   String
+  seenAt   DateTime   @default(now())
+
+  @@id([promptId, userId])
+}
+
+model LivePromptResponse {
+  id         String     @id @default(uuid())
+  promptId   String
+  prompt     LivePrompt @relation(fields: [promptId], references: [id], onDelete: Cascade)
+  userId     String
+  choices    Int[]
+  correct    Boolean?
+  answeredAt DateTime   @default(now())
+
+  @@unique([promptId, userId])
 }

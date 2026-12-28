@@ -38,6 +38,11 @@ import ExternalAppScreen from '../screens/hub/ExternalAppScreen';
 import LiveScreen from '../screens/live/LiveScreen';
 import LiveCategoriesScreen from '../screens/live/LiveCategoriesScreen';
 import LiveCategoryScreen from '../screens/live/LiveCategoryScreen';
+import PlatformHomeScreen from '../screens/platform/PlatformHomeScreen';
+import PlatformCreateScreen from '../screens/platform/PlatformCreateScreen';
+import PlatformManageScreen from '../screens/platform/PlatformManageScreen';
+import PlatformPublicScreen from '../screens/platform/PlatformPublicScreen';
+import ModeratingScreen from '../screens/platform/ModeratingScreen';
 import LiveViewerScreen from '../screens/live/LiveViewerScreen';
 import GoLiveScreen from '../screens/live/GoLiveScreen';
 import LiveHostScreen from '../screens/live/LiveHostScreen';
@@ -233,6 +238,11 @@ export default function RootNavigator() {
           <Stack.Screen name="LiveViewer" component={LiveViewerScreen} />
           <Stack.Screen name="GoLive" component={GoLiveScreen} />
           <Stack.Screen name="LiveHost" component={LiveHostScreen} />
+          <Stack.Screen name="PlatformHome" component={PlatformHomeScreen} />
+          <Stack.Screen name="PlatformCreate" component={PlatformCreateScreen} />
+          <Stack.Screen name="PlatformManage" component={PlatformManageScreen} />
+          <Stack.Screen name="PlatformPublic" component={PlatformPublicScreen} />
+          <Stack.Screen name="Moderating" component={ModeratingScreen} />
           <Stack.Screen name="LiveCreatorProfile" component={LiveCreatorProfileScreen} />
           <Stack.Screen name="Dashboard" component={DashboardScreen} />
           <Stack.Screen name="MyStokvels" component={MyStokvelsScreen} />

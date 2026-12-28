@@ -21,6 +21,26 @@ import { BadgeService } from '../profile/badge.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AchievementsService } from '../achievements/achievements.service';
 
+// Watercooler live types (see LiveRoom.liveType). Exported for the platforms module.
+export const LIVE_TYPES = ['chat', 'qa', 'panel', 'class', 'shop', 'music', 'audio', 'game'];
+
+// Live chat: everything is a plain comment, except a message that STARTS with
+// one of these commands. @all (a call to everyone) is host-only, always. The
+// host decides who may use the others.
+export const MENTION_COMMANDS = ['host', 'all', 'mods'] as const;
+export type MentionCommand = (typeof MENTION_COMMANDS)[number];
+export type MentionAccess = 'EVERYONE' | 'STAFF' | 'HOST' | 'OFF';
+const MENTION_ACCESS: MentionAccess[] = ['EVERYONE', 'STAFF', 'HOST', 'OFF'];
+export type MentionRules = { host: MentionAccess; mods: MentionAccess };
+const DEFAULT_MENTION_RULES: MentionRules = { host: 'EVERYONE', mods: 'EVERYONE' };
+
+export function resolveMentionRules(raw: unknown): MentionRules {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const pick = (k: 'host' | 'mods') =>
+    MENTION_ACCESS.includes(r[k] as MentionAccess) ? (r[k] as MentionAccess) : DEFAULT_MENTION_RULES[k];
+  return { host: pick('host'), mods: pick('mods') };
+}
+
 @Injectable()
 export class LiveService {
   private readonly apiKey = process.env.LIVEKIT_API_KEY || 'devkey';
@@ -88,7 +108,24 @@ export class LiveService {
     title: string,
     categoryId: string,
     conversationTopic?: string,
+    opts?: { liveType?: string; platformId?: string },
   ) {
+    if (opts?.liveType && !LIVE_TYPES.includes(opts.liveType)) {
+      throw new BadRequestException('Unknown live type');
+    }
+    // A live can only be started from the host's own platform.
+    let platformId: string | null = null;
+    if (opts?.platformId) {
+      const platform = await this.prisma.platform.findUnique({
+        where: { id: opts.platformId },
+        select: { id: true, ownerId: true },
+      });
+      if (!platform || platform.ownerId !== hostId) {
+        throw new ForbiddenException('That platform is not yours');
+      }
+      platformId = platform.id;
+    }
+
     const roomName = `live-${randomUUID()}`;
     await this.roomService.createRoom({
       name: roomName,
@@ -103,14 +140,59 @@ export class LiveService {
         categoryId,
         hostId,
         conversationTopic: conversationTopic?.trim() || null,
+        liveType: opts?.liveType ?? null,
+        platformId,
       },
     });
+
+    // The platform's helpers look after this live from the first second.
+    if (platformId) {
+      const helpers = await this.prisma.platformTeamMember.findMany({
+        where: {
+          platformId,
+          status: 'MEMBER',
+          OR: [{ canModerateChat: true }, { canMuteRemove: true }],
+        },
+        select: { userId: true },
+      });
+      if (helpers.length) {
+        await this.prisma.liveRoomModerator.createMany({
+          data: helpers.map((h) => ({ roomId: room.id, userId: h.userId })),
+          skipDuplicates: true,
+        });
+      }
+    }
 
     const token = await this.mintToken(roomName, hostId, hostName, true);
     // Best-effort — a first-1,000 scarcity check should never block going live.
     this.badgeService.tryMintScarce(hostId, 'EARLY_LIVE_HOST').catch(() => {});
     this.achievements.evaluatePlatformAchievementsForUser(hostId).catch(() => {});
     return { ...room, token, wsUrl: this.wsUrl };
+  }
+
+  /** Host or moderator of this room, or a 403. Used by the shared-state routes. */
+  async requireStaff(roomId: string, actorId: string) {
+    const room = await this.getRoom(roomId);
+    await this.assertCanModerate(room, actorId);
+    return room;
+  }
+
+  /** The host of this room, or a 403. Works whether or not the live is on air. */
+  async requireHost(roomId: string, userId: string) {
+    const room = await this.getRoom(roomId);
+    this.assertHost(room, userId);
+    return room;
+  }
+
+  /** Any signed-in viewer of a live room who has not been banned. */
+  async requireLiveViewer(roomId: string, userId: string) {
+    const room = await this.getRoom(roomId);
+    if (!room.isLive) throw new NotFoundException('This stream has ended');
+    const banned = await this.prisma.liveRoomModerationAction.findUnique({
+      where: { roomId_userId_type: { roomId: room.id, userId, type: 'BANNED' } },
+    });
+    if (banned) throw new ForbiddenException('You have been banned from this stream');
+    return room;
   }
 
   async listLive(viewerId?: string) {
@@ -197,14 +279,91 @@ export class LiveService {
       where: { roomId_userId: { roomId: room.id, userId } },
     }))?.status === 'ACCEPTED';
     const token = await this.mintToken(room.roomName, userId, userName, isHost || isAcceptedGuest);
+    // Past lives shows "112 watched" — count each viewer join (best effort).
+    if (!isHost && !isAcceptedGuest) {
+      this.prisma.liveRoom
+        .update({ where: { id: room.id }, data: { watched: { increment: 1 } } })
+        .catch(() => {});
+    }
+    const isModerator =
+      isHost ||
+      !!(await this.prisma.liveRoomModerator.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        select: { id: true },
+      }));
     return {
       roomName: room.roomName,
       token,
       wsUrl: this.wsUrl,
       isHost,
       isGuest: isAcceptedGuest,
+      isModerator,
       title: room.title,
       categoryId: room.categoryId,
+      liveType: room.liveType,
+      platformId: room.platformId,
+      mentionRules: resolveMentionRules(room.mentionRules),
+    };
+  }
+
+  async getMentionRules(roomId: string) {
+    const room = await this.getRoom(roomId);
+    return resolveMentionRules(room.mentionRules);
+  }
+
+  async setMentionRules(hostId: string, roomId: string, input: Partial<Record<'host' | 'mods', string>>) {
+    const room = await this.getRoom(roomId);
+    if (room.hostId !== hostId) throw new ForbiddenException('Only the host can change chat commands');
+    const current = resolveMentionRules(room.mentionRules);
+    const next: MentionRules = { ...current };
+    for (const k of ['host', 'mods'] as const) {
+      const v = input?.[k];
+      if (v === undefined) continue;
+      if (!MENTION_ACCESS.includes(v as MentionAccess)) throw new BadRequestException(`Unknown access level for @${k}`);
+      next[k] = v as MentionAccess;
+    }
+    await this.prisma.liveRoom.update({ where: { id: roomId }, data: { mentionRules: next } });
+    return next;
+  }
+
+  /**
+   * Can this person use @command here? Returns who they are in the room.
+   * The caller (controller) emits the message, since only it holds the gateway.
+   */
+  async authorizeMention(userId: string, roomId: string, command: string) {
+    if (!(MENTION_COMMANDS as readonly string[]).includes(command)) {
+      throw new BadRequestException('Unknown command');
+    }
+    const room = await this.requireLiveViewer(roomId, userId);
+    const isHost = room.hostId === userId;
+    const isMod =
+      isHost ||
+      !!(await this.prisma.liveRoomModerator.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        select: { id: true },
+      }));
+    const role: 'host' | 'moderator' | 'viewer' = isHost ? 'host' : isMod ? 'moderator' : 'viewer';
+    if (command === 'all') {
+      if (!isHost) throw new ForbiddenException('Only the host can use @all');
+    } else {
+      const access = resolveMentionRules(room.mentionRules)[command as 'host' | 'mods'];
+      const ok =
+        access === 'EVERYONE' || (access === 'STAFF' && isMod) || (access === 'HOST' && isHost);
+      if (access === 'OFF') throw new ForbiddenException(`The host has turned off @${command} in this live`);
+      if (!ok) {
+        throw new ForbiddenException(
+          access === 'HOST' ? `Only the host can use @${command} in this live` : `Only the host and moderators can use @${command} in this live`,
+        );
+      }
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { username: true, profile: { select: { displayName: true } } },
+    });
+    return {
+      roomName: room.roomName,
+      role,
+      senderName: user?.profile?.displayName || user?.username || 'Guest',
     };
   }
 

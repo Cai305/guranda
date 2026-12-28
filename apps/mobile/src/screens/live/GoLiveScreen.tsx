@@ -7,6 +7,8 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { LIVE_CATEGORIES, getLiveCategory } from '../../config/liveCategories';
 import { goLive, inviteGuest } from '../../data/liveApi';
+import { getMyPlatform, MyPlatform } from '../../data/platformApi';
+import { WC_TYPES, getWcType, WcType } from '../../config/watercooler';
 import { getFriends } from '../../data/liveCategoryApi';
 import { getGoLiveSetup } from '../../components/live/goLiveSetupRegistry';
 import '../../components/live/GoLiveCategorySetups';
@@ -26,6 +28,12 @@ export default function GoLiveScreen({ navigation, route }: any) {
   const [invitedGuests, setInvitedGuests] = useState<string[]>([]);
   const [moderatorsOn, setModeratorsOn] = useState(false);
   const [starting, setStarting] = useState(false);
+  // Watercooler: what you're going live with, and which platform it belongs to.
+  // `platform` is null when you have none (the gate below) and undefined when
+  // the check failed, so a flaky connection never locks someone out of going live.
+  const [platform, setPlatform] = useState<MyPlatform | null | undefined>(undefined);
+  const [platformChecked, setPlatformChecked] = useState(false);
+  const [liveType, setLiveType] = useState<WcType | null>((route?.params?.liveType as WcType) || null);
 
   const styles = useThemedStyles(({ COLORS, TYPOGRAPHY, RADIUS, SPACING }) => ({
     container: { flex: 1, backgroundColor: COLORS.background },
@@ -197,6 +205,27 @@ export default function GoLiveScreen({ navigation, route }: any) {
     },
   }));
 
+  useEffect(() => {
+    let alive = true;
+    getMyPlatform()
+      .then((p) => { if (alive) { setPlatform(p); setPlatformChecked(true); } })
+      .catch(() => { if (alive) { setPlatform(undefined); setPlatformChecked(true); } });
+    return () => { alive = false; };
+  }, []);
+  // Coming in from "Go live now" on a platform's Today tab with the type chosen.
+  useEffect(() => {
+    const t = route?.params?.liveType as WcType | undefined;
+    if (t && getWcType(t)) { setLiveType(t); setCategoryId(getWcType(t)!.categoryId); }
+  }, [route?.params?.liveType]);
+
+  const pickType = (id: WcType) => {
+    const def = getWcType(id)!;
+    setLiveType(id);
+    setCategoryId(def.categoryId);
+    setSetupValue(getGoLiveSetup(def.categoryId)?.initialValue);
+  };
+  const mappedCategoryIds = new Set(WC_TYPES.map((t) => t.categoryId));
+
   const category = getLiveCategory(categoryId);
   const availableCategories = LIVE_CATEGORIES.filter(c => c.status === 'live');
 
@@ -237,13 +266,16 @@ export default function GoLiveScreen({ navigation, route }: any) {
     // Real camera streaming only runs on web today (see LiveHostScreen).
     // On native we still open the host studio in its honest preview mode.
     if (Platform.OS !== 'web') {
-      navigation.replace('LiveHost', { title: title.trim(), categoryId, moderatorsOn });
+      navigation.replace('LiveHost', { title: title.trim(), categoryId, moderatorsOn, liveType });
       return;
     }
 
     setStarting(true);
     try {
-      const room = await goLive(title.trim(), categoryId, categoryId === 'conversation' ? conversationTopic.trim() : undefined);
+      const room = await goLive(title.trim(), categoryId, categoryId === 'conversation' ? conversationTopic.trim() : undefined, {
+        liveType: liveType || undefined,
+        platformId: platform?.id,
+      });
       // Best-effort — a friend who unfriended you between selecting them
       // and going live shouldn't block the stream from starting. Same for
       // the category setup step (e.g. Shopping's showcase, Career's job
@@ -260,6 +292,8 @@ export default function GoLiveScreen({ navigation, route }: any) {
         title: room.title,
         categoryId: room.categoryId,
         moderatorsOn,
+        liveType: room.liveType ?? liveType,
+        platformId: room.platformId ?? platform?.id,
       });
     } catch (e: any) {
       Alert.alert('Could not go live', e.message || 'Please try again.');
@@ -267,6 +301,43 @@ export default function GoLiveScreen({ navigation, route }: any) {
       setStarting(false);
     }
   };
+
+  if (!platformChecked) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <ActivityIndicator color={COLORS.primary} style={{ marginTop: 120 }} />
+      </SafeAreaView>
+    );
+  }
+  // Confirmed no platform: a host needs one before going live.
+  if (platform === null) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} accessibilityLabel="Close">
+            <Ionicons name="close" size={22} color={COLORS.text} />
+          </TouchableOpacity>
+          <View style={{ width: 40 }} />
+        </View>
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center', gap: 16 }}>
+          <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: COLORS.primary + '33', alignItems: 'center', justifyContent: 'center', alignSelf: 'center' }}>
+            <Ionicons name="radio" size={40} color={COLORS.primary} />
+          </View>
+          <Text style={{ color: COLORS.text, fontSize: 26, fontWeight: '900', textAlign: 'center' }}>You need a platform to go live</Text>
+          <Text style={{ color: COLORS.textMuted, fontSize: 16, lineHeight: 23, textAlign: 'center' }}>
+            A platform is your place on Guranda: a name, a weekly plan, followers who get reminded, and a team to help you.
+            It takes about a minute.
+          </Text>
+          <TouchableOpacity style={{ height: 52, borderRadius: 26, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' }} onPress={() => navigation.replace('PlatformCreate')} accessibilityRole="button">
+            <Text style={{ color: '#FFF', fontSize: 16, fontWeight: '800' }}>Create my platform</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.goBack()} style={{ alignItems: 'center', padding: 12 }} accessibilityRole="button">
+            <Text style={{ color: COLORS.textMuted, fontSize: 15, fontWeight: '700' }}>Just watch for now</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -297,24 +368,47 @@ export default function GoLiveScreen({ navigation, route }: any) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>Category</Text>
+          <Text style={styles.label}>What are you going live with?</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.sm }}>
+            {WC_TYPES.map((t) => {
+              const on = liveType === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  onPress={() => pickType(t.id)}
+                  activeOpacity={0.85}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  style={{
+                    width: '48%', flexGrow: 1, flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: 12, borderRadius: 16,
+                    backgroundColor: on ? t.tint + '26' : COLORS.surface, borderWidth: 2, borderColor: on ? t.tint : COLORS.border,
+                  }}
+                >
+                  <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: t.tint, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name={t.icon as any} size={18} color="#1a1226" />
+                  </View>
+                  <View>
+                    <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: '800' }}>{t.name}</Text>
+                    <Text style={{ color: COLORS.textMuted, fontSize: 12, marginTop: 2, lineHeight: 16 }}>{t.blurb}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={[styles.label, { marginTop: SPACING.lg }]}>More kinds of live</Text>
           <View style={styles.categoryGrid}>
-            {availableCategories.map(c => (
+            {availableCategories.filter((c) => !mappedCategoryIds.has(c.id)).map((c) => (
               <TouchableOpacity
                 key={c.id}
-                style={[styles.categoryChip, categoryId === c.id && styles.categoryChipActive]}
+                style={[styles.categoryChip, !liveType && categoryId === c.id && styles.categoryChipActive]}
                 onPress={() => {
-                  // Reset setupValue in the SAME handler as categoryId, not
-                  // via a useEffect — otherwise the new category's Panel
-                  // briefly renders with the previous category's value
-                  // shape (e.g. Education's Panel reading Shopping's
-                  // {productIds, style} instead of {question, options}).
+                  setLiveType(null);
                   setCategoryId(c.id);
                   setSetupValue(getGoLiveSetup(c.id)?.initialValue);
                 }}
               >
-                <Ionicons name={c.icon as any} size={14} color={categoryId === c.id ? '#FFF' : COLORS.textMuted} />
-                <Text style={[styles.categoryChipText, categoryId === c.id && styles.categoryChipTextActive]}>
+                <Ionicons name={c.icon as any} size={14} color={!liveType && categoryId === c.id ? '#FFF' : COLORS.textMuted} />
+                <Text style={[styles.categoryChipText, !liveType && categoryId === c.id && styles.categoryChipTextActive]}>
                   {c.name.replace(' Live', '')}
                 </Text>
               </TouchableOpacity>

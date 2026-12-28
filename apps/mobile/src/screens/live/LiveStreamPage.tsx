@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  Image, Alert, Share, KeyboardAvoidingView, Platform,
+  Image, Alert, Share, KeyboardAvoidingView, Platform, TextInput,
 } from 'react-native';
 import ChatComposer from '../../components/chat/ChatComposer';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -25,6 +25,12 @@ import EmojiBurstOverlay from '../../components/live/EmojiBurstOverlay';
 import GifPicker from '../../components/live/GifPicker';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 import LiveCategoryViewerPanel from '../../components/live/LiveCategoryViewerPanel';
+import { WcStaffPanel, WcViewerPanel } from '../../components/live/WcLivePanels';
+import { PromptViewerCard } from '../../components/live/PromptKit';
+import {
+  MentionChips, MentionTag, CalloutBanner, mentionBubbleStyle, submitChat, getMentionRules,
+  DEFAULT_RULES, MentionRules, ChatRole,
+} from '../../components/live/MentionKit';
 import * as modApi from '../../data/liveCategoryApi';
 import { reportLiveStream } from '../../data/liveCategoryApi';
 
@@ -62,7 +68,18 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
   const category = categoryOf(stream);
   const isRealStream = !!(stream as any)?.real;
   const realStream = stream as RealLiveStream;
-  const { user } = useAuth();
+  const { user, token: authToken } = useAuth();
+  const [joinedLiveType, setJoinedLiveType] = useState<string | null>(null);
+  const [mentionRules, setRules] = useState<MentionRules>(DEFAULT_RULES);
+  const [chatNote, setChatNote] = useState('');
+  const chatInputRef = useRef<TextInput>(null);
+  const [chatSel, setChatSel] = useState<{ start: number; end: number } | undefined>();
+  const pickCommand = (t: string) => {
+    setMessage(t);
+    setChatSel({ start: t.length, end: t.length });
+    chatInputRef.current?.focus();
+    setTimeout(() => setChatSel(undefined), 150);
+  };
   const { setActivity } = useSocket();
   const { playSound } = useLiveSound();
 
@@ -100,7 +117,15 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
     speakers,
     sendAudioRoomEvent,
     categoryEvent,
-  } = useLiveSocket(isActive ? actualRoomName : undefined, myName, user?.userId);
+    wcState,
+    wcSignals,
+    wcStaff,
+    dismissSignal,
+    livePrompt,
+    promptResults,
+  } = useLiveSocket(isActive ? actualRoomName : undefined, myName, user?.userId, isActive && isRealStream ? authToken : null);
+  // The server decides who is staff; a non-moderator's token is simply denied.
+  const isWcStaff = wcStaff === 'ok';
 
   // Real follow state — was previously local-only (useState(false), never
   // persisted). Seeded from the same /follow-stats endpoint UserProfileScreen
@@ -208,7 +233,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
     if (!isActive || !isRealStream || Platform.OS !== 'web') return;
     const cancelledRef = { current: false };
     joinRoom(realStream.roomId)
-      .then(({ token, wsUrl }) => connectViewer(token, wsUrl, cancelledRef))
+      .then(({ token, wsUrl, liveType, mentionRules: rules }) => { if (liveType) setJoinedLiveType(liveType); if (rules) setRules(rules); return connectViewer(token, wsUrl, cancelledRef); })
       .catch(() => {});
     return () => { cancelledRef.current = true; viewerSessionRef.current?.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -405,10 +430,20 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
   // from growing into a wall of text over a long stream.
   const recentChat = displayChat.slice(-30);
 
-  const sendMessage = () => {
+  // Plain text is a comment. A message that starts with @host / @all / @mods
+  // goes through the authenticated command route (the server decides).
+  const chatRole: ChatRole = isHost ? 'host' : (isModerator || isWcStaff) ? 'moderator' : 'viewer';
+  const onChatChange = (t: string) => {
+    setMessage(t);
+    if (chatNote) setChatNote('');
+    // The host can change who may use commands mid-live: refresh when someone starts one.
+    if (t === '@' && isRealStream && realStream.roomId) getMentionRules(realStream.roomId).then(setRules).catch(() => {});
+  };
+  const sendMessage = async () => {
     if (!message.trim()) return;
     if (isRealStream) {
-      sendLiveMessage(message.trim());
+      const err = await submitChat(message, { roomId: realStream.roomId, role: chatRole, rules: mentionRules, sendComment: sendLiveMessage });
+      if (err) { setChatNote(err); return; }
     } else {
       setChat(prev => [...prev, { id: `local-${Date.now()}`, senderName: 'You', text: message.trim(), msgType: 'text' }]);
     }
@@ -661,6 +696,21 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
           </View>
         )}
 
+        {isRealStream && <CalloutBanner messages={liveMessages} />}
+        {isRealStream && realStream.roomId && !isHost && (
+          <PromptViewerCard roomId={realStream.roomId} live={livePrompt} results={promptResults} readOnly={isOwnStream} />
+        )}
+
+        {isRealStream && realStream.roomId && (joinedLiveType || realStream.liveType) && (
+          <View style={{ position: 'absolute', left: 12, right: 12, bottom: 150, zIndex: 20 }} pointerEvents="box-none">
+            {isWcStaff ? (
+              <WcStaffPanel roomId={realStream.roomId} liveType={joinedLiveType || realStream.liveType} role="mod" wcState={wcState} signals={wcSignals} onDismiss={dismissSignal} />
+            ) : (
+              <WcViewerPanel roomId={realStream.roomId} liveType={joinedLiveType || realStream.liveType} wcState={wcState} readOnly={isOwnStream} />
+            )}
+          </View>
+        )}
+
         {modPanelOpen && isModerator && (
           <View style={styles.modMiniPanel}>
             <View style={styles.modMiniHeader}>
@@ -753,7 +803,8 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
             contentContainerStyle={{ justifyContent: 'flex-end', flexGrow: 1 }}
           >
             {recentChat.map((m: any) => (
-              <View key={m.id} style={styles.chatMessageBubble}>
+              <View key={m.id} style={[styles.chatMessageBubble, mentionBubbleStyle(m)]}>
+                <MentionTag m={m} />
                 <Text style={styles.chatUser}>{m.senderName} </Text>
                 {m.msgType === 'emoji' && m.emojiType ? (
                   <CustomEmoji type={m.emojiType} size={28} />
@@ -788,9 +839,13 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
             app; the live-reaction tray (sound-linked emoji) and GIF picker
             are stream-specific extras, not duplicates of chat's own
             Vemoji/GIF pickers, so they ride along as extraButtons. */}
+        {isRealStream && <MentionChips value={message} role={chatRole} rules={mentionRules} onPick={pickCommand} />}
+        {!!chatNote && <Text style={{ color: '#ff9aa8', fontSize: 13, fontWeight: '700', paddingHorizontal: 14, paddingBottom: 6 }}>{chatNote}</Text>}
         <ChatComposer
           value={message}
-          onChangeText={setMessage}
+          onChangeText={onChatChange}
+          inputRef={chatInputRef}
+          selection={chatSel}
           onSend={sendMessage}
           placeholder="Add a comment..."
           extraButtons={

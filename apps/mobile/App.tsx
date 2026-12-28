@@ -46,6 +46,8 @@ const linking = {
       // not nested inside it — see RootNavigator.tsx), unlike AddContact
       // above which is nested inside the Chat tab's own stack.
       UserProfile: 'profile/:username',
+      // A platform's public page, shared as /platform/<id>.
+      PlatformPublic: 'platform/:platformId',
     }
   },
   // Almost every screen in this app is reached via navigation.navigate()
@@ -64,7 +66,7 @@ const linking = {
   // falls back to undefined so NavigationContainer boots into its normal
   // initial route (Login or Home, whichever auth resolves to) instead.
   getStateFromPath: (path: string, options: any) => {
-    if (/^\/?(add|profile)\//.test(path)) {
+    if (/^\/?(add|profile|platform)\//.test(path)) {
       return defaultGetStateFromPath(path, options);
     }
     return undefined;

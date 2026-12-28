@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import type { PublicPrompt, PromptStats } from '../data/promptApi';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../utils/api';
 import type { LiveSoundType } from './useLiveSound';
@@ -18,6 +19,8 @@ export interface LiveChatMessage {
   msgType?: 'text' | 'emoji' | 'gif';
   emojiType?: LiveSoundType;  // only when msgType === 'emoji'
   gifUrl?: string;               // only when msgType === 'gif'
+  // Set by the server when the message started with @host / @all / @mods.
+  mention?: { command: 'host' | 'all' | 'mods'; role: 'host' | 'moderator' | 'viewer' };
 }
 
 // Payload for sending special messages (senderName/id/ts added by hook)
@@ -55,7 +58,19 @@ export interface LiveParticipant {
 // roomName, my display name, and (for the moderation roster + mute/kick
 // targeting) my real userId — undefined is fine for mock/simulated rooms,
 // they just won't get a roster entry.
-export function useLiveSocket(roomName: string | undefined, myName: string, myUserId?: string) {
+export interface WcSignal {
+  id: string;
+  kind: string;
+  data: Record<string, any>;
+  from: { userId: string; name: string };
+  ts: number;
+}
+
+// `staffToken`: pass the signed-in user's JWT only when they are the host or a
+// moderator of this room. The server verifies it and, if they really are staff,
+// adds this socket to the staff-only room that viewer signals (questions, song
+// requests, hands up) are delivered to.
+export function useLiveSocket(roomName: string | undefined, myName: string, myUserId?: string, staffToken?: string | null) {
   const socketRef = useRef<Socket | null>(null);
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [lastReaction, setLastReaction] = useState<{ emoji: string; nonce: number } | null>(null);
@@ -64,6 +79,19 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
   const [lastSpecialMsg, setLastSpecialMsg] = useState<LiveChatMessage | null>(null);
   const [kicked, setKicked] = useState<'kicked' | 'banned' | null>(null);
   const [participants, setParticipants] = useState<LiveParticipant[]>([]);
+
+  // Watercooler shared state (current question, song, slide...) and, for staff,
+  // the queue of viewer signals.
+  const [wcState, setWcState] = useState<Record<string, any>>({});
+  const [wcSignals, setWcSignals] = useState<WcSignal[]>([]);
+  const [wcStaff, setWcStaff] = useState<'pending' | 'ok' | 'denied'>('pending');
+  // Live questions: the one that is open (or just closed), the numbers viewers
+  // may see, and the fuller numbers the host and moderators get.
+  const [livePrompt, setLivePrompt] = useState<PublicPrompt | null>(null);
+  const [promptResults, setPromptResults] = useState<Record<string, { counts: number[]; answered: number }>>({});
+  const [promptStats, setPromptStats] = useState<Record<string, PromptStats>>({});
+  const staffTokenRef = useRef<string | null>(null);
+  staffTokenRef.current = staffToken ?? null;
 
   // Audio Room State
   const [raisedHands, setRaisedHands] = useState<string[]>([]);
@@ -80,7 +108,24 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
     const socket = io(`${API_BASE_URL}/live`);
     socketRef.current = socket;
 
-    socket.on('connect', () => socket.emit('join_live_room', { roomName, userId: myUserId, username: myName }));
+    socket.on('connect', () => {
+      socket.emit('join_live_room', { roomName, userId: myUserId, username: myName });
+      if (staffTokenRef.current) socket.emit('wc_staff_join', { roomName, token: staffTokenRef.current });
+    });
+    socket.on('wc_state', (state: Record<string, any>) => setWcState(state || {}));
+    socket.on('wc_signal', (sig: WcSignal) => setWcSignals((prev) => [...prev, sig].slice(-150)));
+    socket.on('wc_staff_ok', (d: { signals?: WcSignal[] }) => { setWcStaff('ok'); setWcSignals(d?.signals ?? []); });
+    socket.on('wc_staff_denied', () => setWcStaff('denied'));
+    socket.on('wc_prompt', (p: PublicPrompt) => {
+      setLivePrompt(p);
+      if (p?.results) setPromptResults((prev) => ({ ...prev, [p.id]: p.results! }));
+    });
+    socket.on('wc_prompt_results', (p: any) => {
+      if (!p?.id) return;
+      // Staff get the full picture (it has an audience); viewers only counts.
+      if ('audience' in p) setPromptStats((prev) => ({ ...prev, [p.id]: p as PromptStats }));
+      else setPromptResults((prev) => ({ ...prev, [p.id]: { counts: p.counts, answered: p.answered } }));
+    });
     socket.on('live_chat_message', (msg: LiveChatMessage) => {
       setMessages(prev => [...prev, msg]);
       // Trigger sound cue for incoming special emoji messages
@@ -134,6 +179,14 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
     };
   }, [roomName]);
 
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!roomName || !staffToken || !socket?.connected) return;
+    socket.emit('wc_staff_join', { roomName, token: staffToken });
+  }, [roomName, staffToken]);
+
+  const dismissSignal = useCallback((id: string) => setWcSignals((prev) => prev.filter((x) => x.id !== id)), []);
+
   const sendMessage = useCallback((text: string) => {
     socketRef.current?.emit('live_chat_message', { roomName, senderId: myUserId, senderName: myName, text, msgType: 'text' });
   }, [roomName, myName, myUserId]);
@@ -175,6 +228,13 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
     categoryEvent,
     raisedHands,
     speakers,
-    sendAudioRoomEvent
+    sendAudioRoomEvent,
+    wcState,
+    wcSignals,
+    wcStaff,
+    dismissSignal,
+    livePrompt,
+    promptResults,
+    promptStats,
   };
 }

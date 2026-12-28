@@ -32,6 +32,9 @@ export interface ChatComposerProps {
   onCancelRecording?: () => void;
   uploading?: boolean;
   extraButtons?: React.ReactNode;
+  // Optional: lets a parent focus the box and place the caret (e.g. after inserting a chat command).
+  inputRef?: React.Ref<TextInput>;
+  selection?: { start: number; end: number };
 }
 
 export default function ChatComposer({
@@ -49,6 +52,8 @@ export default function ChatComposer({
   onCancelRecording,
   uploading = false,
   extraButtons,
+  inputRef,
+  selection,
 }: ChatComposerProps) {
   const { theme } = useTheme();
   const { COLORS } = theme;
@@ -195,6 +200,8 @@ export default function ChatComposer({
             onChangeText={onChangeText}
             onSubmitEditing={onSend}
             multiline
+            ref={inputRef}
+            selection={selection}
           />
           {!!onSelectVemoji && (
             <TouchableOpacity

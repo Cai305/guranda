@@ -168,6 +168,28 @@ export default function LiveScreen({ navigation }: any) {
           </TouchableOpacity>
         </View>
 
+        {/* Watercooler: my platform + lives I look after */}
+        <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('PlatformHome')}
+            accessibilityRole="button"
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, height: 40, borderRadius: 20, backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder }}
+          >
+            <Ionicons name="albums-outline" size={16} color={COLORS.primary} />
+            <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '800' }}>My platform</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('Moderating')}
+            accessibilityRole="button"
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, height: 40, borderRadius: 20, backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder }}
+          >
+            <Ionicons name="shield-checkmark-outline" size={16} color={COLORS.primary} />
+            <Text style={{ color: COLORS.text, fontSize: 13, fontWeight: '800' }}>Lives I look after</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Search */}
         <View style={styles.searchWrap}>
           <View style={styles.searchBox}>

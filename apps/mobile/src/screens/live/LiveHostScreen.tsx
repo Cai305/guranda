@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, ScrollView, Platform, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,9 @@ import { endRoom, inviteGuest, listGuests, removeGuest, LiveGuest } from '../../
 import LiveGuestGrid, { VideoTile } from '../../components/live/LiveGuestGrid';
 import * as LiveKit from '../../live/liveKit';
 import LiveCategoryHostPanel from '../../components/live/LiveCategoryHostPanel';
+import { WcStaffPanel } from '../../components/live/WcLivePanels';
+import { HostChatPanel } from '../../components/live/MentionKit';
+import { HostPromptsPanel } from '../../components/live/PromptKit';
 import { useLiveSocket } from '../../live/useLiveSocket';
 import { useAuth } from '../../context/AuthContext';
 import * as modApi from '../../data/liveCategoryApi';
@@ -24,7 +27,8 @@ export default function LiveHostScreen({ navigation, route }: any) {
   const { theme } = useTheme();
   const { COLORS, SPACING } = theme;
   const styles = useThemedStyles(createStyles);
-  const { title, categoryId, moderatorsOn, roomId, roomName, token, wsUrl } = route?.params || {};
+  const { height: winH } = useWindowDimensions();
+  const { title, categoryId, moderatorsOn, roomId, roomName, token, wsUrl, liveType } = route?.params || {};
   const category = getLiveCategory(categoryId);
   const isReal = Platform.OS === 'web' && !!roomId && !!token;
   const { user } = useAuth();
@@ -32,7 +36,8 @@ export default function LiveHostScreen({ navigation, route }: any) {
   // Real or simulated room name for socket event scope
   const actualRoomName = roomName || `mock-room-${title}`;
   const hostName = user?.displayName || user?.username || 'Host';
-  const { raisedHands, speakers, sendAudioRoomEvent, participants, categoryEvent } = useLiveSocket(actualRoomName, hostName, user?.userId);
+  const { token: authToken } = useAuth();
+  const { raisedHands, speakers, sendAudioRoomEvent, participants, categoryEvent, wcState, wcSignals, dismissSignal, messages: chatMessages, sendMessage: sendChatComment, livePrompt, promptStats } = useLiveSocket(actualRoomName, hostName, user?.userId, roomId ? authToken : null);
 
   const [viewers, setViewers] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -496,7 +501,20 @@ export default function LiveHostScreen({ navigation, route }: any) {
           </TouchableOpacity>
         </View>
 
+        {/* Chat, questions and the live-type tools can add up to more than the
+            screen holds, so they scroll; the controls above stay put. */}
+        <ScrollView style={{ maxHeight: Math.round(winH * 0.52) }} contentContainerStyle={{ gap: 10, paddingBottom: 4 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        {isReal && roomId && (
+          <HostChatPanel roomId={roomId} messages={chatMessages} sendComment={sendChatComment} startOpen />
+        )}
+        {isReal && roomId && (
+          <HostPromptsPanel roomId={roomId} live={livePrompt} stats={promptStats} />
+        )}
+        {isReal && roomId && liveType && (
+          <WcStaffPanel roomId={roomId} liveType={liveType} role="host" wcState={wcState} signals={wcSignals} onDismiss={dismissSignal} startOpen />
+        )}
         {isReal && roomId && <LiveCategoryHostPanel categoryId={categoryId} roomId={roomId} />}
+        </ScrollView>
       </View>
     </SafeAreaView>
   );

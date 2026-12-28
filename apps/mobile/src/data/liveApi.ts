@@ -9,9 +9,13 @@ export interface RealLiveStream extends LiveStream {
   real: true;
   roomId: string;
   roomName: string;
+  liveType?: string | null;
+  platformId?: string | null;
 }
 
 interface ApiLiveRoom {
+  liveType?: string | null;
+  platformId?: string | null;
   id: string;
   roomName: string;
   title: string;
@@ -69,6 +73,8 @@ export function toLiveStream(room: ApiLiveRoom): RealLiveStream {
     real: true,
     roomId: room.id,
     roomName: room.roomName,
+    liveType: room.liveType ?? null,
+    platformId: room.platformId ?? null,
   };
 }
 
@@ -83,14 +89,24 @@ export async function fetchLiveRooms(): Promise<RealLiveStream[]> {
   }
 }
 
-export async function goLive(title: string, categoryId: string, conversationTopic?: string) {
+export async function goLive(
+  title: string,
+  categoryId: string,
+  conversationTopic?: string,
+  opts?: { liveType?: string; platformId?: string },
+) {
   const res = await fetchApi('/live/rooms', {
     method: 'POST',
-    body: JSON.stringify({ title, categoryId, conversationTopic }),
+    body: JSON.stringify({ title, categoryId, conversationTopic, ...opts }),
   });
-  if (!res.ok) throw new Error('Failed to start your stream. Please try again.');
+  if (!res.ok) {
+    let msg = 'Failed to start your stream. Please try again.';
+    try { const b = await res.json(); if (typeof b?.message === 'string') msg = b.message; } catch {}
+    throw new Error(msg);
+  }
   return res.json() as Promise<{
     id: string; roomName: string; title: string; categoryId: string; token: string; wsUrl: string;
+    liveType?: string | null; platformId?: string | null;
   }>;
 }
 
@@ -99,6 +115,8 @@ export async function joinRoom(roomId: string) {
   if (!res.ok) throw new Error('This stream is no longer available.');
   return res.json() as Promise<{
     roomName: string; token: string; wsUrl: string; isHost: boolean; isGuest: boolean; title: string; categoryId: string;
+    isModerator?: boolean; liveType?: string | null; platformId?: string | null;
+    mentionRules?: { host: 'EVERYONE' | 'STAFF' | 'HOST' | 'OFF'; mods: 'EVERYONE' | 'STAFF' | 'HOST' | 'OFF' };
   }>;
 }
 
