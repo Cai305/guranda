@@ -323,15 +323,26 @@ export default function ChessLobbyScreen({ navigation, route }: any) {
           </TouchableOpacity>
         )}
         {!!error && <Text style={{ color: '#F0877F', fontWeight: '600' }}>{error}</Text>}
-        <TouchableOpacity
-          disabled={searching}
-          onPress={openFriends}
-          accessibilityRole="button"
-          style={{ minHeight: 52, borderRadius: 10, backgroundColor: '#3A3835', borderBottomWidth: 4, borderBottomColor: '#2C2A28', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, opacity: searching ? 0.5 : 1 }}
-        >
-          <Ionicons name="people" size={20} color="#fff" />
-          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Play a friend</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <TouchableOpacity
+            disabled={searching}
+            onPress={openFriends}
+            accessibilityRole="button"
+            style={{ flex: 1, minHeight: 52, borderRadius: 10, backgroundColor: '#3A3835', borderBottomWidth: 4, borderBottomColor: '#2C2A28', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: searching ? 0.5 : 1 }}
+          >
+            <Ionicons name="people" size={20} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Play a friend</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            disabled={searching}
+            onPress={() => navigation.navigate('ChessBots')}
+            accessibilityRole="button"
+            style={{ flex: 1, minHeight: 52, borderRadius: 10, backgroundColor: '#3A3835', borderBottomWidth: 4, borderBottomColor: '#2C2A28', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: searching ? 0.5 : 1 }}
+          >
+            <Ionicons name="hardware-chip" size={20} color="#fff" />
+            <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Play a bot</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
 

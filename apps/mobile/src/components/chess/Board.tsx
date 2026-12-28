@@ -26,6 +26,8 @@ interface Props {
   onPremove?: (move: BoardMove | null) => void;
   /** Slide the piece that just moved in from its old square. */
   slideLastMove?: boolean;
+  /** A suggested move to show as a blue highlight. */
+  hint?: { from: string; to: string } | null;
 }
 
 const FILES = 'abcdefgh';
@@ -54,7 +56,7 @@ function PieceView({
 }
 
 function ChessBoard({
-  fen, size, orientation, myColor, interactive, lastMove, theme, onMove, premove, onPremove, slideLastMove = true,
+  fen, size, orientation, myColor, interactive, lastMove, theme, onMove, premove, onPremove, slideLastMove = true, hint,
 }: Props) {
   const sq = size / 8;
   const chess = useMemo(() => new Chess(fen), [fen]);
@@ -336,6 +338,8 @@ function ChessBoard({
           {selected && highlight(selected, 'rgba(255, 255, 70, 0.5)', 'sel')}
           {premove && highlight(premove.from, 'rgba(220, 38, 38, 0.45)', 'pm-from')}
           {premove && highlight(premove.to, 'rgba(220, 38, 38, 0.45)', 'pm-to')}
+          {hint && highlight(hint.from, 'rgba(59, 130, 246, 0.6)', 'hint-from')}
+          {hint && highlight(hint.to, 'rgba(59, 130, 246, 0.6)', 'hint-to')}
           {checkSquare && (() => {
             const { x, y } = toXY(checkSquare);
             return (

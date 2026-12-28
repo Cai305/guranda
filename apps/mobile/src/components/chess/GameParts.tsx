@@ -75,19 +75,25 @@ export interface PlayerBarProps {
   onLowTime?: () => void;
   ratingChange?: number | null;
   offline?: boolean;
+  /** Small status text next to the name, e.g. "thinking…". */
+  badge?: string;
+  /** Replaces the avatar tile (used for bots). */
+  avatar?: React.ReactNode;
 }
 
 export const PlayerBar = memo(function PlayerBar(p: PlayerBarProps) {
   const initials = (p.name || '?').slice(0, 1).toUpperCase();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, gap: 10 }}>
-      <View style={{ width: 40, height: 40, borderRadius: 4, backgroundColor: '#4B4845', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-        {p.avatarUrl ? (
-          <Image source={{ uri: p.avatarUrl }} style={{ width: 40, height: 40 }} />
-        ) : (
-          <Text style={{ color: CC.text, fontWeight: '800', fontSize: 18 }}>{initials}</Text>
-        )}
-      </View>
+      {p.avatar ?? (
+        <View style={{ width: 40, height: 40, borderRadius: 4, backgroundColor: '#4B4845', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+          {p.avatarUrl ? (
+            <Image source={{ uri: p.avatarUrl }} style={{ width: 40, height: 40 }} />
+          ) : (
+            <Text style={{ color: CC.text, fontWeight: '800', fontSize: 18 }}>{initials}</Text>
+          )}
+        </View>
+      )}
       <View style={{ flex: 1, minHeight: 40, justifyContent: 'center' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text numberOfLines={1} style={{ color: CC.text, fontWeight: '700', fontSize: 15, flexShrink: 1 }}>{p.name}</Text>
@@ -100,6 +106,7 @@ export const PlayerBar = memo(function PlayerBar(p: PlayerBarProps) {
             </Text>
           )}
           {p.offline && <Ionicons name="cloud-offline" size={14} color={CC.muted} />}
+          {!!p.badge && <Text style={{ color: CC.green, fontSize: 12, fontWeight: '700' }}>{p.badge}</Text>}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', height: 18, marginTop: 1 }}>
           {p.captured.map((t, i) => (
