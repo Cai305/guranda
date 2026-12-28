@@ -4,7 +4,9 @@
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/bebas-neue": "^0.4.1",
+    "@expo-google-fonts/bricolage-grotesque": "^0.4.2",
     "@expo-google-fonts/caveat": "^0.4.2",
+    "@expo-google-fonts/figtree": "^0.4.1",
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/oswald": "^0.4.2",
     "@expo-google-fonts/playfair-display": "^0.4.2",
