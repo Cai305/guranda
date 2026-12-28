@@ -62,6 +62,7 @@ import { GifModule } from './gif/gif.module';
 import { CarwashModule } from './carwash/carwash.module';
 import { LiveReportsModule } from './live-reports/live-reports.module';
 import { PlatformsModule } from './platforms/platforms.module';
+import { SeriesModule } from './series/series.module';
 import { ChallengesModule } from './challenges/challenges.module';
 import { RelationshipsModule } from './relationships/relationships.module';
 import { CouplesModule } from './couples/couples.module';
@@ -150,6 +151,7 @@ import { AutomationGatewayModule } from './automation-gateway/automation-gateway
     ActivityModule,
     LiveReportsModule,
     PlatformsModule,
+    SeriesModule,
     ShoppingModule,
     TravelModule,
     WorkModule,

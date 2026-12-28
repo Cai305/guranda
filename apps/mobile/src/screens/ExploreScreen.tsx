@@ -16,6 +16,7 @@ import ChallengeCard, { ChallengeSummary } from '../components/ChallengeCard';
 import PostMediaCarousel from '../components/PostMediaCarousel';
 import LiveStreamCard from '../components/LiveStreamCard';
 import VideoCard, { VideoMeta } from '../components/VideoCard';
+import ForYouHome from '../components/explore/ForYouHome';
 import EventMiniCard, { EventCardData } from '../components/cards/EventMiniCard';
 import { toLiveStream, enterLiveStream, fetchLiveRooms, RealLiveStream } from '../data/liveApi';
 import { useEffectiveModules, openModule, LifeModule } from '../config/modules';
@@ -253,6 +254,9 @@ export default function ExploreScreen({ navigation }: any) {
   const { socket } = useSocket();
   const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<ExploreFilter>('All');
+  // Explore opens straight into the full-screen For You stream; 'browse' is
+  // the classic list with search and filters.
+  const [mode, setMode] = useState<'foryou' | 'browse'>('foryou');
   const [feedMode, setFeedMode] = useState<'forYou' | 'following'>('forYou');
   const [posts, setPosts] = useState<PostDto[]>([]);
   const [challenges, setChallenges] = useState<ChallengeSummary[]>([]);
@@ -1693,6 +1697,8 @@ export default function ExploreScreen({ navigation }: any) {
     />
   );
 
+  if (mode === 'foryou') return <ForYouHome navigation={navigation} onBrowse={() => setMode('browse')} />;
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
@@ -1704,6 +1710,9 @@ export default function ExploreScreen({ navigation }: any) {
                 <Ionicons name="trophy" size={22} color={COLORS.gold} />
               </TouchableOpacity>
             )}
+            <TouchableOpacity onPress={() => setMode('foryou')} accessibilityLabel="Back to For You">
+              <Ionicons name="play-circle" size={24} color={COLORS.primary} />
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => { setSearchOpen((v) => !v); if (searchOpen) setSearchQuery(''); }}>
               <Ionicons name={searchOpen ? 'close' : 'search'} size={22} color={COLORS.text} />
             </TouchableOpacity>

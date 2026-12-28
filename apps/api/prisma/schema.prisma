@@ -50,6 +50,8 @@ model User {
   platform                     Platform?                  @relation("platformOwner")
   platformFollows              PlatformFollower[]
   platformTeam                 PlatformTeamMember[]
+  seriesOwned                  Series[]                   @relation("seriesOwned")
+  seriesFollows                SeriesFollow[]
   profile                      UserProfile?
   wallet                       Wallet?
   depositRequests              DepositRequest[]
@@ -689,6 +691,7 @@ model Post {
   comments  Comment[]
   reposts   PostRepost[]
   bookmarks PostBookmark[]
+  seriesItems SeriesItem[]
   // Impression count — incremented once per client-side render via
   // POST /posts/:id/view (debounced by viewport visibility, not per-fetch),
   // not a unique-viewer count. See PostsService.recordView.
@@ -1531,6 +1534,7 @@ model Video {
   watchLater       WatchLater[]
   renditions       VideoRendition[]
   reward           VideoReward?
+  seriesItems      SeriesItem[]
 }
 
 // Watch-to-earn config for a single video, funded up front by its creator
@@ -5195,4 +5199,57 @@ model LivePromptResponse {
   answeredAt DateTime   @default(now())
 
   @@unique([promptId, userId])
+}
+
+// A creator's own grouping of related content. SERIAL = ordered episodes
+// ("Part 2 of 5", watch in order). COLLECTION = related pieces with no order;
+// when autoTag is set it also pulls in the owner's videos carrying that tag,
+// so it keeps growing on its own ("dynamic").
+model Series {
+  id          String         @id @default(uuid())
+  ownerId     String
+  owner       User           @relation("seriesOwned", fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String         @default("")
+  coverUrl    String?
+  // 'SERIAL' | 'COLLECTION'
+  mode        String         @default("SERIAL")
+  autoTag     String?
+  isPublic    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  items       SeriesItem[]
+  follows     SeriesFollow[]
+
+  @@index([ownerId])
+  @@index([isPublic, updatedAt])
+}
+
+model SeriesItem {
+  id       String   @id @default(uuid())
+  seriesId String
+  series   Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  position Int      @default(0)
+  videoId  String?
+  video    Video?   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  postId   String?
+  post     Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  addedAt  DateTime @default(now())
+
+  @@unique([seriesId, videoId])
+  @@unique([seriesId, postId])
+  @@index([seriesId, position])
+  @@index([videoId])
+  @@index([postId])
+}
+
+model SeriesFollow {
+  seriesId  String
+  series    Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([seriesId, userId])
+  @@index([userId])
 }

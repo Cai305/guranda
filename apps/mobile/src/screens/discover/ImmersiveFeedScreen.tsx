@@ -1,11 +1,12 @@
-import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect, useContext, createContext } from 'react';
 import {
   View, Text, FlatList, Dimensions, ViewToken, TouchableOpacity,
   Image, Modal, TextInput, ActivityIndicator, Share, Pressable, ScrollView,
   PanResponder, Platform,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { VideoView, useVideoPlayer, type VideoPlayer as ExpoVideoPlayer } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
@@ -26,12 +27,67 @@ import { GiftCatalogItem } from '../../components/gifts/GiftSheet';
 import { formatCurrency, formatCount } from '../../utils/format';
 import { enterLiveStream, RealLiveStream } from '../../data/liveApi';
 import { useEffectiveModules, openModule, LifeModule } from '../../config/modules';
+import { lookupSeries, SeriesBadge, partLabel } from '../../data/seriesApi';
 import {
-  StreamItem, StatusItem, PerformanceItem, buildAllStream, fetchMorePosts, fetchMoreChallenges, fetchMoreVideos,
+  StreamItem, StatusItem, PerformanceItem, buildAllStream, FOR_YOU_WEIGHTS, fetchMorePosts, fetchMoreChallenges, fetchMoreVideos,
   fetchMoreLive, fetchMoreStatuses, fetchMoreEvents, fetchMoreAds, fetchMorePerformances,
 } from '../../data/exploreStream';
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
+
+// How big one page of the feed is. The standalone screen uses the whole
+// window; embedded in the Explore tab it is the area above the tab bar, with
+// the top row of tabs sitting over the first 'topInset' pixels.
+const PageCtx = createContext<{ w: number; h: number; embedded: boolean; topInset: number; bottomInset: number }>({
+  w: SCREEN_W, h: SCREEN_H, embedded: false, topInset: 0, bottomInset: 0,
+});
+// Which series each video/post belongs to, for the little "Part 2 of 5" chip.
+const SeriesCtx = createContext<Record<string, SeriesBadge>>({});
+
+function useFeedStyles() {
+  const base = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const { w, h, embedded, topInset, bottomInset } = useContext(PageCtx);
+  return useMemo(() => ({
+    ...base,
+    page: { ...base.page, width: w, height: h },
+    topBar: { ...base.topBar, top: embedded ? topInset : 0 },
+    // Captions and the like/comment rail sit above a floating tab bar.
+    bottomInfo: { ...base.bottomInfo, bottom: base.bottomInfo.bottom + bottomInset },
+    railWrap: { ...base.railWrap, bottom: base.railWrap.bottom + bottomInset },
+  }), [base, w, h, embedded, topInset, bottomInset]);
+}
+
+// Back arrow — only when this feed was opened as its own screen. Embedded in
+// the Explore tab there is nothing to go back to, so it leaves a gap instead.
+function FeedBack({ navigation, styles }: { navigation: any; styles: any }) {
+  const { embedded } = useContext(PageCtx);
+  if (embedded) return <View style={{ width: 36, height: 36 }} />;
+  return (
+    <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
+      <Ionicons name="chevron-back" size={22} color="#fff" />
+    </TouchableOpacity>
+  );
+}
+
+// "Cooking basics · Part 2 of 5  Next ›" — sits above the caption.
+function SeriesChip({ itemId, navigation }: { itemId: string; navigation: any }) {
+  const badge = useContext(SeriesCtx)[itemId];
+  if (!badge) return null;
+  return (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => navigation.navigate('SeriesDetail', { seriesId: badge.seriesId })}
+      accessibilityRole="button"
+      accessibilityLabel={`${badge.title}, ${partLabel(badge.number, badge.total, badge.mode)}. Open series`}
+      style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: 999, paddingVertical: 6, paddingLeft: 10, paddingRight: 8, marginBottom: 2, maxWidth: '100%' }}
+    >
+      <Ionicons name={badge.mode === 'SERIAL' ? 'layers' : 'albums'} size={14} color="#fff" />
+      <Text numberOfLines={1} style={{ color: '#fff', fontSize: 12, fontWeight: '800', flexShrink: 1 }}>{badge.title}</Text>
+      <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '600' }}>{partLabel(badge.number, badge.total, badge.mode)}</Text>
+      <Ionicons name="chevron-forward" size={14} color="#fff" />
+    </TouchableOpacity>
+  );
+}
 
 function resolveUrl(url: string) {
   return url.startsWith('http') ? url : `${API_BASE_URL}${url}`;
@@ -178,6 +234,7 @@ interface VideoDetail extends VideoMeta {
 function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
   video: VideoMeta; isActive: boolean; muted: boolean; onToggleMute: () => void; navigation: any;
 }) {
+  const { bottomInset } = useContext(PageCtx);
   const { user } = useAuth();
   const [detail, setDetail] = useState<VideoDetail | null>(null);
   const [comments, setComments] = useState<any[]>([]);
@@ -351,7 +408,7 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
   const commentCount = detail?._count?.comments ?? video._count?.comments ?? 0;
   const isOwner = !!detail && user?.userId === detail.creatorId;
 
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
 
   return (
     <View ref={containerRef} collapsable={false} style={styles.page}>
@@ -373,13 +430,11 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
         </View>
       ) : null}
       {sourceReady ? (
-        <VideoGestureOverlay player={player} onQuickTap={togglePlayPause} bottomOffset={96} />
+        <VideoGestureOverlay player={player} onQuickTap={togglePlayPause} bottomOffset={96 + bottomInset} />
       ) : null}
 
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={[styles.kindBadge, styles.kindBadgeLong]}><Text style={styles.kindBadgeText}>LONG VIDEO</Text></View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <TouchableOpacity style={styles.muteBtn} onPress={toggleFullscreen} hitSlop={10}>
@@ -432,6 +487,7 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
       </View>
 
       <View style={styles.bottomInfo}>
+        <SeriesChip itemId={video.id} navigation={navigation} />
         <Text style={styles.creatorName}>@{video.creator?.username}</Text>
         <Text style={styles.caption} numberOfLines={2}>{video.title}</Text>
         {!!detail?.giftCount && (
@@ -499,6 +555,7 @@ function paletteColorFor(id: string) {
 // centered post AND the centered slide within its carousel, so a post with
 // several images/videos never decodes more than the one on screen).
 function PostMediaPage({ item, isActive }: { item: { url: string; type: 'IMAGE' | 'VIDEO'; thumbnailUrl?: string | null }; isActive: boolean }) {
+  const { w: SCREEN_W, h: SCREEN_H, bottomInset } = useContext(PageCtx);
   const isVideo = item.type === 'VIDEO';
   const player = useVideoPlayer(null, (p) => { p.loop = true; p.timeUpdateEventInterval = 1; });
   const [ready, setReady] = useState(false);
@@ -526,7 +583,7 @@ function PostMediaPage({ item, isActive }: { item: { url: string; type: 'IMAGE' 
         {isActive && ready ? (
           <>
             <VideoView style={{ width: SCREEN_W, height: SCREEN_H }} player={player} contentFit="cover" nativeControls={false} />
-            <VideoGestureOverlay player={player} onQuickTap={togglePlayPause} bottomOffset={96} />
+            <VideoGestureOverlay player={player} onQuickTap={togglePlayPause} bottomOffset={96 + bottomInset} />
           </>
         ) : item.thumbnailUrl ? (
           <ExpoImage source={{ uri: resolveUrl(item.thumbnailUrl) }} style={{ width: SCREEN_W, height: SCREEN_H }} contentFit="cover" />
@@ -538,6 +595,7 @@ function PostMediaPage({ item, isActive }: { item: { url: string; type: 'IMAGE' 
 }
 
 function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive: boolean; navigation: any }) {
+  const { w: SCREEN_W } = useContext(PageCtx);
   const { user } = useAuth();
   const [liked, setLiked] = useState(!!post.likes?.some((l) => l.userId === user?.userId));
   const [likeCount, setLikeCount] = useState(post.likes?.length ?? 0);
@@ -587,7 +645,7 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
   };
 
   const displayName = post.author?.displayName || post.author?.username || 'User';
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   const bgColor = paletteColorFor(post.authorId);
 
   return (
@@ -618,9 +676,7 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
       )}
 
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={[styles.kindBadge, currentMedia?.type === 'VIDEO' && styles.kindBadgeShort]}>
           <Text style={styles.kindBadgeText}>
             {currentMedia ? (currentMedia.type === 'VIDEO' ? 'SHORT VIDEO' : 'PHOTO') : 'POST'}
@@ -671,6 +727,7 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
       </View>
 
       <View style={styles.bottomInfo}>
+        <SeriesChip itemId={post.id} navigation={navigation} />
         <Text style={styles.creatorName}>{post.author?.username ? `@${post.author.username}` : displayName}</Text>
         {!!media && !!post.content && <Text style={styles.caption} numberOfLines={2}>{post.content}</Text>}
       </View>
@@ -680,15 +737,13 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
 
 // ── Challenge page — real "open" action into the existing detail screen ──
 function ChallengeFeedItem({ challenge, navigation }: { challenge: ChallengeSummary; navigation: any }) {
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   const open = () => navigation.navigate('ChallengeDetail', { challengeId: challenge.id });
   return (
     <View style={styles.page}>
       <LinearGradient colors={GRADIENTS.aurora} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fill} />
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>CHALLENGE</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -706,14 +761,12 @@ function ChallengeFeedItem({ challenge, navigation }: { challenge: ChallengeSumm
 // ── Live page — real join, same enterLiveStream flow the Live tab uses ──
 function LiveFeedItem({ live, navigation, allLive }: { live: RealLiveStream; navigation: any; allLive: RealLiveStream[] }) {
   const { user } = useAuth();
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   return (
     <View style={styles.page}>
       <LinearGradient colors={GRADIENTS.live} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fill} />
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>LIVE</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -731,14 +784,12 @@ function LiveFeedItem({ live, navigation, allLive }: { live: RealLiveStream; nav
 // ── Mini app page — real install/open, same openModule flow the app rail
 // and Explore's Mini Apps tab already use ──
 function MiniAppFeedItem({ app, navigation }: { app: LifeModule; navigation: any }) {
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   return (
     <View style={styles.page}>
       <LinearGradient colors={app.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fill} />
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>MINI APP</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -762,7 +813,7 @@ function MiniAppFeedItem({ app, navigation }: { app: LifeModule; navigation: any
 // to duplicate that here, same reasoning as ChallengeFeedItem/LiveFeedItem
 // deferring to their own existing detail screens.
 function StatusFeedItem({ status, navigation }: { status: StatusItem; navigation: any }) {
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   const displayName = status.author.displayName || status.author.username || 'User';
   const open = () => navigation.navigate('StoryViewer', {
     groups: [{ userId: status.author.id, user: status.author, stories: [status] }],
@@ -780,9 +831,7 @@ function StatusFeedItem({ status, navigation }: { status: StatusItem; navigation
         />
       )}
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>STATUS</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -804,7 +853,7 @@ function StatusFeedItem({ status, navigation }: { status: StatusItem; navigation
 // ── Event page — the real EventMiniCard (book/view/gift, all real
 // endpoints) centered over the event's own poster ──
 function EventFeedItem({ event, navigation }: { event: EventCardData; navigation: any }) {
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   return (
     <View style={styles.page}>
       {event.posterUrl ? (
@@ -814,9 +863,7 @@ function EventFeedItem({ event, navigation }: { event: EventCardData; navigation
       )}
       <View style={[styles.fill, { backgroundColor: 'rgba(0,0,0,0.45)' }]} pointerEvents="none" />
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>EVENT</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -830,7 +877,7 @@ function EventFeedItem({ event, navigation }: { event: EventCardData; navigation
 // ── Ad page — a real Campaign (sponsored/platform), click + impression
 // tracked against the same endpoints CampaignAnalyticsScreen reads from ──
 function AdFeedItem({ campaign, navigation, onImpression }: { campaign: CampaignDto; navigation: any; onImpression: (id: string) => void }) {
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
 
   useEffect(() => {
     onImpression(campaign.id);
@@ -853,9 +900,7 @@ function AdFeedItem({ campaign, navigation, onImpression }: { campaign: Campaign
       )}
       <View style={[styles.fill, { backgroundColor: 'rgba(0,0,0,0.35)' }]} pointerEvents="none" />
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={styles.kindBadge}><Text style={styles.kindBadgeText}>{badgeLabel}</Text></View>
         <View style={{ width: 36 }} />
       </SafeAreaView>
@@ -878,7 +923,7 @@ const PERFORMANCE_MODE_LABEL: Record<string, string> = { SONG_SYNC: 'SONG SYNC',
 
 function PerformanceFeedItem({ performance, isActive, navigation }: { performance: PerformanceItem; isActive: boolean; navigation: any }) {
   const { user } = useAuth();
-  const styles = useThemedStyles(({ TYPOGRAPHY }) => sharedFeedStyles(TYPOGRAPHY));
+  const styles = useFeedStyles();
   const [liked, setLiked] = useState(!!performance.likedByMe);
   const [likeCount, setLikeCount] = useState(performance.likeCount);
   const [commentCount, setCommentCount] = useState(performance.commentCount);
@@ -957,9 +1002,7 @@ function PerformanceFeedItem({ performance, isActive, navigation }: { performanc
       <Pressable style={styles.tapZone} onPress={togglePlayPause} />
 
       <SafeAreaView edges={['top']} style={styles.topBar} pointerEvents="box-none">
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="chevron-back" size={22} color="#fff" />
-        </TouchableOpacity>
+        <FeedBack navigation={navigation} styles={styles} />
         <View style={[styles.kindBadge, { backgroundColor: 'rgba(139,92,246,0.55)' }]}>
           <Text style={styles.kindBadgeText}>{PERFORMANCE_MODE_LABEL[performance.mode]}</Text>
         </View>
@@ -1118,9 +1161,28 @@ function sharedFeedStyles(TYPOGRAPHY: any) {
 // algorithm and continuation fetches Explore's "All" tab uses (see
 // data/exploreStream.ts) — so it never dead-ends and never diverges from
 // what "All" would show.
+export interface FeedViewProps {
+  navigation: any;
+  /** What to show first; the feed keeps itself topped up unless 'finite'. */
+  items?: StreamItem[];
+  initialKey?: string;
+  /** Inside the Explore tab: sized to its box, no back arrows, tabs on top. */
+  embedded?: boolean;
+  /** A fixed list (a series' parts): never fetches more. */
+  finite?: boolean;
+  /** Lean the mix toward videos, photos, live and challenges. */
+  forYou?: boolean;
+  /** Space the screen above reserves at the top (the tab strip). */
+  topInset?: number;
+}
+
 export default function ImmersiveFeedScreen({ navigation, route }: any) {
-  const initialItems: StreamItem[] = route?.params?.items ?? [];
-  const initialKey: string | undefined = route?.params?.initialKey;
+  const prm = route?.params ?? {};
+  return <FeedView navigation={navigation} items={prm.items} initialKey={prm.initialKey} finite={!!prm.finite} forYou={!!prm.forYou} />;
+}
+
+export function FeedView({ navigation, items: seedItems, initialKey, embedded = false, finite = false, forYou = false, topInset = 0 }: FeedViewProps) {
+  const initialItems: StreamItem[] = seedItems ?? [];
   const discoverableApps = useEffectiveModules().filter((m) => m.status === 'installable');
 
   const [postsPool, setPostsPool] = useState<PostDto[]>(() => initialItems.filter((i) => i.kind === 'post').map((i) => i.data as PostDto));
@@ -1165,10 +1227,23 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
   }, []);
 
   const streamResult = useMemo(
-    () => buildAllStream(postsPool, challengesPool, livePool, videosPool, miniAppsPool, statusesPool, eventsPool, adsPool, performancesPool),
+    () => buildAllStream(postsPool, challengesPool, livePool, videosPool, miniAppsPool, statusesPool, eventsPool, adsPool, performancesPool, forYou ? FOR_YOU_WEIGHTS : undefined),
     [postsPool, challengesPool, livePool, videosPool, miniAppsPool, statusesPool, eventsPool, adsPool, performancesPool],
   );
-  const items = streamResult.items;
+  // For You leads with real content: a mini-app or event card never sits in
+  // the first two pages (it moves behind the next real item).
+  const items = useMemo(() => {
+    const list = streamResult.items;
+    if (!forYou) return list;
+    const out = list.slice();
+    const soft = (k: StreamItem['kind']) => k === 'miniapp' || k === 'event';
+    for (let i = 0; i < Math.min(2, out.length); i++) {
+      if (!soft(out[i].kind)) continue;
+      const j = out.findIndex((x, idx) => idx > i && !soft(x.kind));
+      if (j > 0) [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }, [streamResult, forYou]);
 
   const initialIndex = useMemo(() => {
     if (!initialKey) return 0;
@@ -1179,7 +1254,7 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
 
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [muted, setMuted] = useState(false);
-  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 90 });
+  const viewabilityConfigRef = useRef({ itemVisiblePercentThreshold: 70 });
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     if (viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
       setActiveIndex(viewableItems[0].index);
@@ -1191,7 +1266,7 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
   // tick, and state-based guards don't commit fast enough to stop both.
   const loadingRef = useRef(false);
   const loadMore = useCallback(async () => {
-    if (loadingRef.current) return;
+    if (finite || loadingRef.current) return;
     const exhausted = streamResult.exhausted;
     const jobs: Promise<void>[] = [];
     if ((exhausted.has('post') || postsPool.length === 0) && postsHasMoreRef.current) {
@@ -1263,7 +1338,8 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
   // Seed on mount if the caller handed over nothing (a cold "Videos" chip
   // tap before the "All" tab was ever fetched this session).
   useEffect(() => {
-    if (items.length === 0) loadMore();
+    // Mini apps alone (what a cold start seeds) are not content: still fetch.
+    if (items.every((i) => i.kind === 'miniapp')) loadMore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1275,61 +1351,133 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndex, items.length]);
 
-  if (items.length === 0) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator color="#fff" size="large" />
-      </View>
-    );
-  }
+  // Only the page in front of the person plays, and nothing plays while the
+  // feed sits behind another screen or tab.
+  const focused = useIsFocused();
+
+  // Page size: the whole window as its own screen, or exactly the box the
+  // Explore tab gives it (above the tab bar) when embedded.
+  const [boxH, setBoxH] = useState(0);
+  // A floating tab bar (the Dock style) sits ON the feed instead of below
+  // it; we find out by checking whether our box reaches the window's bottom.
+  const [floatingBar, setFloatingBar] = useState(false);
+  const boxRef = useRef<View>(null);
+  const insets = useSafeAreaInsets();
+  const bottomInset = embedded && floatingBar ? 84 + insets.bottom : 0;
+  const pageH = embedded ? boxH : SCREEN_H;
+  const pageCtx = useMemo(() => ({ w: SCREEN_W, h: pageH, embedded, topInset, bottomInset }), [pageH, embedded, topInset, bottomInset]);
+
+  // Which series the videos and posts in the feed belong to, asked in
+  // batches as the feed grows (one request per batch, never per item).
+  const [badges, setBadges] = useState<Record<string, SeriesBadge>>({});
+  const askedRef = useRef(new Set<string>());
+  useEffect(() => {
+    const v: string[] = [];
+    const po: string[] = [];
+    for (const it of items) {
+      if (it.kind === 'video' && !askedRef.current.has(it.data.id)) { askedRef.current.add(it.data.id); v.push(it.data.id); }
+      else if (it.kind === 'post' && !askedRef.current.has(it.data.id)) { askedRef.current.add(it.data.id); po.push(it.data.id); }
+    }
+    if (!v.length && !po.length) return;
+    let cancelled = false;
+    const chunk = <T,>(a: T[]) => Array.from({ length: Math.ceil(a.length / 50) }, (_, i) => a.slice(i * 50, i * 50 + 50));
+    const vs = chunk(v), ps = chunk(po);
+    for (let i = 0; i < Math.max(vs.length, ps.length); i++) {
+      lookupSeries(vs[i] ?? [], ps[i] ?? []).then((m) => { if (!cancelled && Object.keys(m).length) setBadges((prev) => ({ ...prev, ...m })); });
+    }
+    return () => { cancelled = true; };
+  }, [items]);
+
+  // Warm the pictures of the next two pages so a swipe never lands on a blank.
+  useEffect(() => {
+    const urls: string[] = [];
+    for (const it of items.slice(activeIndex + 1, activeIndex + 3)) {
+      if (it.kind === 'video' && it.data.thumbnailUrl) urls.push(resolveUrl(it.data.thumbnailUrl));
+      else if (it.kind === 'post') {
+        const m: any = it.data.media?.[0];
+        const u = m?.type === 'IMAGE' ? m.url : m?.thumbnailUrl;
+        if (u) urls.push(resolveUrl(u));
+      } else if (it.kind === 'status' && it.data.mediaUrl) urls.push(resolveUrl(it.data.mediaUrl));
+      else if (it.kind === 'performance' && it.data.thumbnailUrl) urls.push(resolveUrl(it.data.thumbnailUrl));
+    }
+    if (urls.length) ExpoImage.prefetch(urls);
+  }, [activeIndex, items]);
+
+  const body = items.length === 0 ? (
+    <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32 }}>
+      {finite ? <Text style={{ color: '#fff', fontSize: 15, textAlign: 'center' }}>Nothing to show here yet.</Text> : <ActivityIndicator color="#fff" size="large" />}
+    </View>
+  ) : pageH === 0 ? null : (
+    <FlatList
+      style={{ flex: 1 }}
+      data={items}
+      keyExtractor={(item) => item.key}
+      renderItem={({ item, index }) => (
+        <View style={{ height: pageH, width: '100%' }}>
+          {item.kind === 'video' && (
+            <VideoFeedItem video={item.data} isActive={focused && index === activeIndex} muted={muted} onToggleMute={() => setMuted((m) => !m)} navigation={navigation} />
+          )}
+          {item.kind === 'post' && (
+            <PostFeedItem post={item.data} isActive={focused && index === activeIndex} navigation={navigation} />
+          )}
+          {item.kind === 'challenge' && (
+            <ChallengeFeedItem challenge={item.data} navigation={navigation} />
+          )}
+          {item.kind === 'live' && (
+            <LiveFeedItem live={item.data} navigation={navigation} allLive={livePool} />
+          )}
+          {item.kind === 'miniapp' && (
+            <MiniAppFeedItem app={item.data} navigation={navigation} />
+          )}
+          {item.kind === 'status' && (
+            <StatusFeedItem status={item.data} navigation={navigation} />
+          )}
+          {item.kind === 'event' && (
+            <EventFeedItem event={item.data} navigation={navigation} />
+          )}
+          {item.kind === 'ad' && (
+            <AdFeedItem campaign={item.data} navigation={navigation} onImpression={trackAdImpression} />
+          )}
+          {item.kind === 'performance' && (
+            <PerformanceFeedItem performance={item.data} isActive={focused && index === activeIndex} navigation={navigation} />
+          )}
+        </View>
+      )}
+      showsVerticalScrollIndicator={false}
+      // One firm page per swipe, like a short-video feed: it settles on the
+      // next page instead of drifting across several on a hard flick.
+      pagingEnabled
+      snapToInterval={pageH}
+      snapToAlignment="start"
+      decelerationRate="fast"
+      disableIntervalMomentum
+      initialScrollIndex={Math.min(initialIndex, Math.max(items.length - 1, 0))}
+      getItemLayout={(_, index) => ({ length: pageH, offset: pageH * index, index })}
+      viewabilityConfig={viewabilityConfigRef.current}
+      onViewableItemsChanged={onViewableItemsChanged.current}
+      initialNumToRender={1}
+      windowSize={3}
+      maxToRenderPerBatch={2}
+      removeClippedSubviews
+    />
+  );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}>
-      <FlatList
-        style={{ flex: 1 }}
-        data={items}
-        keyExtractor={(item) => item.key}
-        renderItem={({ item, index }) => (
-          <View style={{ height: SCREEN_H, width: '100%' }}>
-            {item.kind === 'video' && (
-              <VideoFeedItem video={item.data} isActive={index === activeIndex} muted={muted} onToggleMute={() => setMuted((m) => !m)} navigation={navigation} />
-            )}
-            {item.kind === 'post' && (
-              <PostFeedItem post={item.data} isActive={index === activeIndex} navigation={navigation} />
-            )}
-            {item.kind === 'challenge' && (
-              <ChallengeFeedItem challenge={item.data} navigation={navigation} />
-            )}
-            {item.kind === 'live' && (
-              <LiveFeedItem live={item.data} navigation={navigation} allLive={livePool} />
-            )}
-            {item.kind === 'miniapp' && (
-              <MiniAppFeedItem app={item.data} navigation={navigation} />
-            )}
-            {item.kind === 'status' && (
-              <StatusFeedItem status={item.data} navigation={navigation} />
-            )}
-            {item.kind === 'event' && (
-              <EventFeedItem event={item.data} navigation={navigation} />
-            )}
-            {item.kind === 'ad' && (
-              <AdFeedItem campaign={item.data} navigation={navigation} onImpression={trackAdImpression} />
-            )}
-            {item.kind === 'performance' && (
-              <PerformanceFeedItem performance={item.data} isActive={index === activeIndex} navigation={navigation} />
-            )}
-          </View>
-        )}
-        pagingEnabled
-        showsVerticalScrollIndicator={false}
-        initialScrollIndex={initialIndex}
-        getItemLayout={(_, index) => ({ length: SCREEN_H, offset: SCREEN_H * index, index })}
-        viewabilityConfig={viewabilityConfigRef.current}
-        onViewableItemsChanged={onViewableItemsChanged.current}
-        windowSize={3}
-        maxToRenderPerBatch={2}
-        removeClippedSubviews
-      />
-    </View>
+    <PageCtx.Provider value={pageCtx}>
+      <SeriesCtx.Provider value={badges}>
+        <View
+          ref={boxRef}
+          collapsable={false}
+          style={{ flex: 1, backgroundColor: '#000' }}
+          onLayout={embedded ? (e) => {
+            const h = Math.round(e.nativeEvent.layout.height);
+            if (h > 0 && h !== boxH) setBoxH(h);
+            boxRef.current?.measureInWindow((_x, y, _w, hh) => setFloatingBar(y + hh >= Dimensions.get('window').height - 4));
+          } : undefined}
+        >
+          {body}
+        </View>
+      </SeriesCtx.Provider>
+    </PageCtx.Provider>
   );
 }

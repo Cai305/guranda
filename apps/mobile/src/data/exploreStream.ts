@@ -84,6 +84,14 @@ const KIND_WEIGHTS: Record<StreamItem['kind'], number> = {
 };
 const KINDS = Object.keys(KIND_WEIGHTS) as StreamItem['kind'][];
 
+// The full-screen "For You" feed leans toward what you watch: short videos and
+// photos (posts), long videos, live, challenges and Sync clips come far more
+// often than lists and sign-posts. Ads stay a small share — they still show
+// up regularly, they never take over.
+export const FOR_YOU_WEIGHTS: Partial<Record<StreamItem['kind'], number>> = {
+  post: 6, video: 5, live: 3, challenge: 2, performance: 3, status: 1, miniapp: 1, event: 1, ad: 2,
+};
+
 export interface AllStreamResult {
   items: StreamItem[];
   // Which types ran out of currently-loaded supply — the caller uses this to
@@ -105,7 +113,9 @@ export function buildAllStream(
   events: EventCardData[],
   ads: CampaignDto[],
   performances: PerformanceItem[] = [],
+  weights?: Partial<Record<StreamItem['kind'], number>>,
 ): AllStreamResult {
+  const W: Record<StreamItem['kind'], number> = { ...KIND_WEIGHTS, ...weights };
   const items: StreamItem[] = [];
   const cappedApps = miniApps.slice(0, 4);
   const pools: Record<StreamItem['kind'], number> = {
@@ -146,8 +156,8 @@ export function buildAllStream(
   };
   while (KINDS.some((k) => pools[k] > 0)) {
     const available = KINDS.filter((k) => pools[k] > 0);
-    const totalWeight = available.reduce((sum, k) => sum + KIND_WEIGHTS[k], 0);
-    for (const k of available) current[k] += KIND_WEIGHTS[k];
+    const totalWeight = available.reduce((sum, k) => sum + W[k], 0);
+    for (const k of available) current[k] += W[k];
     let winner = available[0];
     for (const k of available) if (current[k] > current[winner]) winner = k;
     place(winner);

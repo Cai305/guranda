@@ -42,6 +42,9 @@ import PlatformHomeScreen from '../screens/platform/PlatformHomeScreen';
 import PlatformCreateScreen from '../screens/platform/PlatformCreateScreen';
 import PlatformManageScreen from '../screens/platform/PlatformManageScreen';
 import PlatformPublicScreen from '../screens/platform/PlatformPublicScreen';
+import SeriesHomeScreen from '../screens/series/SeriesHomeScreen';
+import SeriesDetailScreen from '../screens/series/SeriesDetailScreen';
+import SeriesEditScreen from '../screens/series/SeriesEditScreen';
 import ModeratingScreen from '../screens/platform/ModeratingScreen';
 import LiveViewerScreen from '../screens/live/LiveViewerScreen';
 import GoLiveScreen from '../screens/live/GoLiveScreen';
@@ -242,6 +245,9 @@ export default function RootNavigator() {
           <Stack.Screen name="PlatformCreate" component={PlatformCreateScreen} />
           <Stack.Screen name="PlatformManage" component={PlatformManageScreen} />
           <Stack.Screen name="PlatformPublic" component={PlatformPublicScreen} />
+          <Stack.Screen name="SeriesHome" component={SeriesHomeScreen} />
+          <Stack.Screen name="SeriesDetail" component={SeriesDetailScreen} />
+          <Stack.Screen name="SeriesEdit" component={SeriesEditScreen} />
           <Stack.Screen name="Moderating" component={ModeratingScreen} />
           <Stack.Screen name="LiveCreatorProfile" component={LiveCreatorProfileScreen} />
           <Stack.Screen name="Dashboard" component={DashboardScreen} />
