@@ -79,7 +79,7 @@ export async function computeLiveActivity(prisma: PrismaService, userId: string)
     prisma.chessGame.count({
       where: {
         OR: [{ whiteId: userId }, { blackId: userId }],
-        status: { not: 'active' },
+        status: { notIn: ['active', 'aborted'] },
       },
     }),
     prisma.$queryRaw<{ count: bigint }[]>`

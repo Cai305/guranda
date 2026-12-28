@@ -9,6 +9,8 @@ import FoodScreen from '../screens/hub/FoodScreen';
 import CategoryScreen from '../screens/hub/CategoryScreen';
 import ChessLobbyScreen from '../screens/hub/ChessLobbyScreen';
 import ChessGameScreen from '../screens/hub/ChessGameScreen';
+import ChessLeaderboardScreen from '../screens/hub/ChessLeaderboardScreen';
+import ChessHistoryScreen from '../screens/hub/ChessHistoryScreen';
 import LudoLobbyScreen from '../screens/hub/LudoLobbyScreen';
 import LudoGameScreen from '../screens/hub/LudoGameScreen';
 import MurabarabaLobbyScreen from '../screens/hub/MurabarabaLobbyScreen';
@@ -127,6 +129,8 @@ export default function HubStackNavigator() {
       <Stack.Screen name="Arcade" component={ArcadeScreen} />
       <Stack.Screen name="ChessLobby" component={ChessLobbyScreen} />
       <Stack.Screen name="ChessGame" component={ChessGameScreen} />
+      <Stack.Screen name="ChessLeaderboard" component={ChessLeaderboardScreen} />
+      <Stack.Screen name="ChessHistory" component={ChessHistoryScreen} />
       <Stack.Screen name="LudoLobby" component={LudoLobbyScreen} />
       <Stack.Screen name="LudoGame" component={LudoGameScreen} />
       <Stack.Screen name="MurabarabaLobby" component={MurabarabaLobbyScreen} />

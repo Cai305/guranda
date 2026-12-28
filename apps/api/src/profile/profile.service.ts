@@ -262,7 +262,7 @@ export class ProfileService {
   async getMyGameStats(userId: string) {
     const [chessGames, cardStats] = await Promise.all([
       this.prisma.chessGame.findMany({
-        where: { OR: [{ whiteId: userId }, { blackId: userId }], status: { not: 'active' } },
+        where: { OR: [{ whiteId: userId }, { blackId: userId }], status: { notIn: ['active', 'aborted'] } },
         select: { whiteId: true, status: true },
       }),
       this.prisma.cardGameStats.findMany({ where: { userId } }),

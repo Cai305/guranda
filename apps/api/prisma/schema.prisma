@@ -91,6 +91,7 @@ model User {
   storyRanks                   StoryRank[]
   storyItemsSold               StoryItem[]                @relation("storyItemsSold")
   storyItemsBought             StoryItem[]                @relation("storyItemsBought")
+  chessRatings                 ChessRating[]
   whiteGames                   ChessGame[]                @relation("whiteGames")
   blackGames                   ChessGame[]                @relation("blackGames")
   storeApps                    StoreApp[]
@@ -954,6 +955,43 @@ model ChessGame {
   lastMoveAt  DateTime @default(now())
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  // ── Real-chess fields (all optional/defaulted so older rows stay valid) ──
+  // status adds "aborted". timeControl stays the base time in seconds.
+  increment         Int      @default(0) // seconds added after each move
+  category          String   @default("untimed") // bullet | blitz | rapid | untimed
+  rated             Boolean  @default(false)
+  whiteClockMs      Int      @default(0) // clock at lastMoveAt, milliseconds
+  blackClockMs      Int      @default(0)
+  whiteRating       Int? // ratings when the game started
+  blackRating       Int?
+  whiteRatingChange Int?
+  blackRatingChange Int?
+  endReason         String? // checkmate | resignation | timeout | stalemate | agreement | repetition | insufficient | fifty_move | aborted
+  drawOfferBy       String? // userId with an open draw offer
+  moves             Json     @default("[]") // [{ san, from, to, clk }] clk = mover's clock after the move, ms
+
+  @@index([whiteId, status])
+  @@index([blackId, status])
+  @@index([status, createdAt])
+}
+
+// One row per player per speed. Plain Elo with a bigger K while provisional.
+model ChessRating {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String // bullet | blitz | rapid
+  rating    Int      @default(1200)
+  peak      Int      @default(1200)
+  games     Int      @default(0)
+  wins      Int      @default(0)
+  losses    Int      @default(0)
+  draws     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, category])
+  @@index([category, rating])
 }
 
 model LiveRoom {

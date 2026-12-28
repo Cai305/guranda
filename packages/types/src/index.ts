@@ -461,18 +461,55 @@ export interface PaymentRequestDto {
   respondedAt?: Date | null;
 }
 
+export type ChessCategory = 'bullet' | 'blitz' | 'rapid' | 'untimed';
+export type ChessStatus = 'active' | 'draw' | 'white_won' | 'black_won' | 'aborted';
+export type ChessEndReason =
+  | 'checkmate' | 'resignation' | 'timeout' | 'stalemate' | 'agreement'
+  | 'repetition' | 'insufficient' | 'fifty_move' | 'aborted';
+
+export interface ChessPlayerDto {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface ChessMoveRecord {
+  san: string;
+  from: string;
+  to: string;
+  /** Mover's clock after the move, milliseconds (null for untimed / older games). */
+  clk: number | null;
+}
+
 export interface ChessGameDto {
   id: string;
   whiteId: string;
   blackId: string;
-  whitePlayer?: UserProfile;
-  blackPlayer?: UserProfile;
+  whitePlayer?: ChessPlayerDto;
+  blackPlayer?: ChessPlayerDto;
   pgn: string;
   fen: string;
-  status: 'active' | 'draw' | 'white_won' | 'black_won';
-  timeControl: number; // 0 for infinite, otherwise seconds
-  whiteTime: number;
+  status: ChessStatus;
+  endReason?: ChessEndReason | null;
+  timeControl: number; // base seconds, 0 for untimed
+  increment: number; // seconds added per move
+  category: ChessCategory;
+  rated: boolean;
+  whiteRating?: number | null;
+  blackRating?: number | null;
+  whiteRatingChange?: number | null;
+  blackRatingChange?: number | null;
+  drawOfferBy?: string | null;
+  moves: ChessMoveRecord[];
+  turn: 'w' | 'b';
+  clockRunning: boolean;
+  /** Clocks as of serverNow (ms); count down locally while clockRunning. */
+  whiteClockMs: number;
+  blackClockMs: number;
+  whiteTime: number; // seconds, kept for older clients
   blackTime: number;
+  serverNow: number;
   lastMoveAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -487,6 +524,18 @@ export interface ChessMovePayload {
 
 export interface ChessJoinQueuePayload {
   timeControl: number;
+  increment?: number;
+  rated?: boolean;
+}
+
+export interface ChessRatingDto {
+  rating: number;
+  peak: number;
+  games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  provisional: boolean;
 }
 
 export interface LudoSeatDto {

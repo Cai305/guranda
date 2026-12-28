@@ -1,408 +1,570 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTheme } from '../../context/ThemeContext';
-import { useThemedStyles } from '../../theme/useThemedStyles';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
-import io, { Socket } from 'socket.io-client';
-import { ChessGameDto } from '@mxit2/types';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chess } from 'chess.js';
-import ChessboardComponent from '../../components/ChessboardComponent';
+import type { Socket } from 'socket.io-client';
+import type { ChessGameDto } from '@mxit2/types';
+import { useAuth } from '../../context/AuthContext';
+import { fetchApi } from '../../utils/api';
+import Sheet from '../../components/Sheet';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
+import Board, { BoardMove } from '../../components/chess/Board';
+import { CC, MoveStrip, MoveTable, PlayerBar } from '../../components/chess/GameParts';
+import { useChessSounds } from '../../components/chess/useChessSounds';
+import {
+  BOARD_THEMES, CATEGORY_META, connectChessSocket, controlLabel, describeResult, loadBoardThemeId,
+  loadSoundOn, materialFrom, saveBoardThemeId, saveSoundOn,
+} from '../../components/chess/chessKit';
+
+type SheetKind = null | 'menu' | 'resign' | 'abort' | 'draw' | 'moves';
+
+function soundFor(san: string) {
+  if (san.includes('#') || san.includes('+')) return 'check' as const;
+  if (san.includes('x')) return 'capture' as const;
+  if (san.startsWith('O-O')) return 'castle' as const;
+  return 'move' as const;
+}
+
+function Pill({ icon, label, onPress, disabled, tone = 'default', badge }: {
+  icon: string; label: string; onPress: () => void; disabled?: boolean; tone?: 'default' | 'danger' | 'primary'; badge?: boolean;
+}) {
+  const color = disabled ? '#5E5C58' : tone === 'danger' ? '#E8706B' : tone === 'primary' ? CC.green : '#D6D5D2';
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 8 }}
+    >
+      <View>
+        <Ionicons name={icon as any} size={24} color={color} />
+        {badge && <View style={{ position: 'absolute', right: -3, top: -2, width: 9, height: 9, borderRadius: 5, backgroundColor: CC.green }} />}
+      </View>
+      <Text style={{ color, fontSize: 11, fontWeight: '700', marginTop: 2 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function BigButton({ label, onPress, kind = 'green', icon }: { label: string; onPress: () => void; kind?: 'green' | 'gray'; icon?: string }) {
+  const bg = kind === 'green' ? CC.green : '#4B4845';
+  const edge = kind === 'green' ? CC.greenDark : '#3A3835';
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityRole="button"
+      style={{ flex: 1, minHeight: 50, borderRadius: 8, backgroundColor: bg, borderBottomWidth: 4, borderBottomColor: edge, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 }}
+    >
+      {icon && <Ionicons name={icon as any} size={20} color="#fff" />}
+      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
 
 export default function ChessGameScreen({ route, navigation }: any) {
-  const { theme } = useTheme();
-  const { COLORS, TYPOGRAPHY, GRADIENTS } = theme;
   const { gameId } = route.params;
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const sounds = useChessSounds();
+
   const [game, setGame] = useState<ChessGameDto | null>(null);
-  const [socket, setSocket] = useState<Socket | null>(null);
-  const [localFen, setLocalFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
-
-  // Rematch state
-  const [rematchRequested, setRematchRequested] = useState(false);
-  const [rematchRequestedByMe, setRematchRequestedByMe] = useState(false);
+  const [stamp, setStamp] = useState(Date.now());
+  const [connected, setConnected] = useState(true);
+  const [viewPly, setViewPly] = useState<number | null>(null);
+  const [flipped, setFlipped] = useState(false);
+  const [themeId, setThemeId] = useState('green');
+  const [soundOn, setSoundOn] = useState(true);
+  const [optimistic, setOptimistic] = useState<{ fen: string; from: string; to: string } | null>(null);
+  const [premove, setPremove] = useState<BoardMove | null>(null);
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [showResult, setShowResult] = useState(true);
+  const [toast, setToast] = useState('');
+  const [rematchAskedBy, setRematchAskedBy] = useState<string | null>(null);
   const [rematchDeclined, setRematchDeclined] = useState(false);
+  const [notFound, setNotFound] = useState(false);
 
-  const styles = useThemedStyles(({ COLORS, TYPOGRAPHY }) => ({
-    container: { flex: 1, backgroundColor: COLORS.background },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: 20,
-    },
-    gameContainer: {
-      flex: 1,
-      justifyContent: 'center',
-      paddingHorizontal: 10,
-    },
-    playerInfo: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      padding: 15,
-      backgroundColor: COLORS.surface,
-      borderRadius: 12,
-      marginVertical: 10,
-    },
-    playerDetails: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-    },
-    playerName: {
-      ...TYPOGRAPHY.body1,
-      fontWeight: 'bold',
-    },
-    timerBadge: {
-      backgroundColor: COLORS.background,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 8,
-    },
-    timerText: {
-      ...TYPOGRAPHY.h3,
-      fontVariant: ['tabular-nums'],
-    },
-    boardWrapper: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginVertical: 20,
-    },
-    overlay: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: 'rgba(0,0,0,0.7)',
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    modal: {
-      backgroundColor: COLORS.surface,
-      padding: 30,
-      borderRadius: 20,
-      alignItems: 'center',
-      minWidth: 280,
-    },
-    rematchSection: {
-      marginTop: 20,
-      width: '100%',
-      alignItems: 'center',
-    },
-    waitingRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    rematchBtnRow: {
-      flexDirection: 'row',
-      gap: 12,
-    },
-    rematchBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: COLORS.primary,
-      paddingVertical: 12,
-      paddingHorizontal: 24,
-      borderRadius: 999,
-    },
-    acceptBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: COLORS.success,
-      paddingVertical: 12,
-      paddingHorizontal: 20,
-      borderRadius: 999,
-    },
-    declineBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      backgroundColor: COLORS.error,
-      paddingVertical: 12,
-      paddingHorizontal: 20,
-      borderRadius: 999,
-    },
-    btnText: {
-      color: '#FFF',
-      fontWeight: 'bold',
-      fontSize: 14,
-    },
-    leaveBtn: {
-      marginTop: 16,
-      padding: 10,
-    },
-  }));
+  const socketRef = useRef<Socket | null>(null);
+  const gameRef = useRef<ChessGameDto | null>(null);
+  gameRef.current = game;
+  const premoveRef = useRef<BoardMove | null>(null);
+  premoveRef.current = premove;
+  const soundedPly = useRef(-1);
+  const slideForward = useRef(true);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flash = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 2200);
+  }, []);
 
   useEffect(() => {
-    // 1. Fetch initial state
-    fetchApi(`/chess/${gameId}`)
-      .then(res => res.json())
-      .then(data => {
-        setGame(data);
-        setLocalFen(data.fen);
-      })
-      .catch(err => console.error(err));
+    loadBoardThemeId().then(setThemeId);
+    loadSoundOn().then(setSoundOn);
+  }, []);
 
-    // 2. Connect to WS
-    const newSocket = io(`${API_BASE_URL}/chess`);
-    setSocket(newSocket);
+  const myId = user?.userId;
 
-    newSocket.on('connect', () => {
-      newSocket.emit('join_game', { gameId });
-    });
+  // ── incoming game state ────────────────────────────────────────────────
+  const applyGame = useCallback((g: ChessGameDto) => {
+    const prev = gameRef.current;
+    if (prev && prev.id === g.id && g.moves.length < prev.moves.length) return; // stale
+    setGame(g);
+    setStamp(Date.now());
+    setOptimistic(null);
 
-    newSocket.on('game_updated', (updatedGame: ChessGameDto) => {
-      setGame(updatedGame);
-      setLocalFen(updatedGame.fen);
-    });
-
-    newSocket.on('invalid_move', () => {
-      Alert.alert('Invalid Move', 'That move was rejected by the server.');
-      if (game) {
-        setLocalFen(game.fen);
-      }
-    });
-
-    newSocket.on('rematch_requested', (data: { requestedBy: string }) => {
-      setRematchRequested(true);
-      if (data.requestedBy === user?.userId) {
-        setRematchRequestedByMe(true);
-      }
-    });
-
-    newSocket.on('rematch_started', (data: { gameId: string }) => {
-      // Navigate to the new game
-      navigation.replace('ChessGame', { gameId: data.gameId });
-    });
-
-    newSocket.on('rematch_declined', () => {
-      setRematchDeclined(true);
-      setRematchRequested(false);
-      setRematchRequestedByMe(false);
-    });
-
-    return () => {
-      newSocket.disconnect();
-    };
-  }, [gameId]);
-
-  const handleMove = ({ from, to }: { from: string; to: string }) => {
-    if (!socket || !user || !game) return false;
-
-    try {
-      const chess = new Chess(localFen);
-      chess.move({ from, to, promotion: 'q' });
-      setLocalFen(chess.fen());
-    } catch {
-      return false;
+    const ply = g.moves.length;
+    if (!prev) {
+      soundedPly.current = ply;
+      if (ply === 0 && g.status === 'active') sounds.play('start');
+    } else if (ply > soundedPly.current) {
+      sounds.play(soundFor(g.moves[ply - 1].san));
+      soundedPly.current = ply;
+    }
+    if (prev?.status === 'active' && g.status !== 'active') {
+      sounds.play('end');
+      setShowResult(true);
+      setPremove(null);
     }
 
-    socket.emit('chess_move', {
-      gameId,
-      userId: user.userId,
-      from,
-      to,
-      promotion: 'q',
-    });
+    // A queued premove fires the moment it is my turn and still legal.
+    const mine = myId === g.whiteId ? 'w' : myId === g.blackId ? 'b' : null;
+    const pm = premoveRef.current;
+    if (pm && mine && g.status === 'active' && g.turn === mine) {
+      setPremove(null);
+      try {
+        const c = new Chess(g.fen);
+        const mv = c.move({ from: pm.from, to: pm.to, promotion: pm.promotion });
+        setOptimistic({ fen: c.fen(), from: mv.from, to: mv.to });
+        soundedPly.current = ply + 1;
+        sounds.play(soundFor(mv.san));
+        socketRef.current?.emit('chess_move', { gameId: g.id, from: pm.from, to: pm.to, promotion: pm.promotion });
+      } catch { /* the position changed; premove no longer legal */ }
+    }
+  }, [myId, sounds]);
+  const applyRef = useRef(applyGame);
+  applyRef.current = applyGame;
 
-    return true;
-  };
+  useEffect(() => {
+    let dead = false;
+    let socket: Socket | null = null;
 
-  const resign = () => {
-    if (!socket || !user || !game) return;
-    Alert.alert('Resign', 'Are you sure you want to resign?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Resign',
-        style: 'destructive',
-        onPress: () => {
-          socket.emit('resign_game', { gameId, userId: user.userId });
-        },
-      },
-    ]);
-  };
+    fetchApi(`/chess/${gameId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((g) => {
+        if (dead) return;
+        if (g) applyRef.current(g);
+        else setNotFound(true);
+      })
+      .catch(() => { if (!dead) setNotFound(true); });
 
-  const requestRematch = () => {
-    if (!socket || !user) return;
-    socket.emit('request_rematch', { gameId, userId: user.userId });
-    setRematchRequestedByMe(true);
-  };
+    (async () => {
+      socket = await connectChessSocket();
+      if (dead) { socket.disconnect(); return; }
+      socketRef.current = socket;
+      socket.on('connect', () => { setConnected(true); socket?.emit('join_game', { gameId }); });
+      socket.on('disconnect', () => setConnected(false));
+      socket.on('game_updated', (g: ChessGameDto) => { if (g.id === gameId) applyRef.current(g); });
+      socket.on('invalid_move', () => { setOptimistic(null); setPremove(null); flash('That move was not accepted'); });
+      socket.on('chess_error', (e: { message?: string }) => flash(e?.message || 'Something went wrong'));
+      socket.on('rematch_requested', (d: { requestedBy: string }) => { setRematchAskedBy(d.requestedBy); setRematchDeclined(false); });
+      socket.on('rematch_declined', () => { setRematchDeclined(true); setRematchAskedBy(null); });
+      socket.on('rematch_started', (d: { gameId: string }) => navigation.replace('ChessGame', { gameId: d.gameId }));
+    })();
 
-  const acceptRematch = () => {
-    if (!socket || !user) return;
-    socket.emit('accept_rematch', { gameId, userId: user.userId });
-  };
+    return () => {
+      dead = true;
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      socket?.disconnect();
+      socketRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameId]);
 
-  const declineRematch = () => {
-    if (!socket || !user) return;
-    socket.emit('decline_rematch', { gameId, userId: user.userId });
-    setRematchDeclined(true);
-  };
+  // ── positions for move review ──────────────────────────────────────────
+  const positions = useMemo(() => {
+    if (!game) return [] as string[];
+    const c = new Chess();
+    const out = [c.fen()];
+    for (const m of game.moves) {
+      try { c.move(m.san); } catch { /* keep last good position */ }
+      out.push(c.fen());
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.id, game?.moves.length]);
+
+  const sounding = useCallback((on: boolean) => { setSoundOn(on); sounds.setEnabled(on); saveSoundOn(on); }, [sounds]);
 
   if (!game) {
     return (
-      <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={[TYPOGRAPHY.body1, { marginTop: 16 }]}>Loading game...</Text>
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: CC.bg, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top }}>
+        {notFound ? (
+          <>
+            <Text style={{ color: CC.text, fontSize: 18, fontWeight: '700' }}>Game not found</Text>
+            <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginTop: 16 }}>
+              <Text style={{ color: CC.green, fontWeight: '700' }}>Go back</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <ActivityIndicator size="large" color={CC.green} />
+        )}
+      </View>
     );
   }
 
-  const isSpectator = user?.userId !== game.whiteId && user?.userId !== game.blackId;
-  const isWhite = user?.userId === game.whiteId;
-  const opponent = isWhite ? game.blackPlayer : game.whitePlayer;
-  const myTime = isWhite ? game.whiteTime : game.blackTime;
-  const oppTime = isWhite ? game.blackTime : game.whiteTime;
+  // ── derived view state ─────────────────────────────────────────────────
+  const myColor: 'w' | 'b' | null = myId === game.whiteId ? 'w' : myId === game.blackId ? 'b' : null;
+  const isPlayer = !!myColor;
+  const over = game.status !== 'active';
+  const plies = game.moves.length;
+  const untimed = game.timeControl === 0;
+  const baseOrientation: 'w' | 'b' = myColor ?? 'w';
+  const orientation: 'w' | 'b' = flipped ? (baseOrientation === 'w' ? 'b' : 'w') : baseOrientation;
+  const bottom = orientation;
+  const top: 'w' | 'b' = bottom === 'w' ? 'b' : 'w';
 
-  const formatTime = (seconds: number) => {
-    if (game.timeControl === 0) return '∞';
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  const reviewing = viewPly !== null && viewPly !== plies;
+  const shownPly = viewPly ?? plies;
+  const fenShown = reviewing ? positions[shownPly] ?? game.fen : optimistic?.fen ?? game.fen;
+  const lastRec = shownPly > 0 ? game.moves[shownPly - 1] : null;
+  const lastMove = reviewing || !optimistic ? (lastRec ? { from: lastRec.from, to: lastRec.to } : null) : { from: optimistic.from, to: optimistic.to };
+  const theme = BOARD_THEMES.find((t) => t.id === themeId) ?? BOARD_THEMES[0];
+  const mat = materialFrom(fenShown);
+  const category = CATEGORY_META[game.category];
+
+  const boardInteractive = isPlayer && !over && !reviewing;
+  const chromeH = insets.top + insets.bottom + 56 /*header*/ + 2 * 58 /*players*/ + 36 /*moves*/ + 64 /*controls*/;
+  const boardSize = Math.floor(Math.max(220, Math.min(width, height - chromeH)));
+
+  const playerOf = (c: 'w' | 'b') => (c === 'w' ? game.whitePlayer : game.blackPlayer);
+  const ratingOf = (c: 'w' | 'b') => {
+    const base = c === 'w' ? game.whiteRating : game.blackRating;
+    const delta = c === 'w' ? game.whiteRatingChange : game.blackRatingChange;
+    return base == null ? null : base + (over && delta ? delta : 0);
+  };
+  const barFor = (c: 'w' | 'b') => {
+    const p = playerOf(c);
+    const mine = c === myColor;
+    const turnHere = !over && game.turn === c;
+    return {
+      name: mine ? 'You' : p?.displayName || (c === 'w' ? 'White' : 'Black'),
+      rating: ratingOf(c),
+      provisional: false,
+      avatarUrl: p?.avatarUrl ?? null,
+      captured: c === 'w' ? mat.capturedByWhite : mat.capturedByBlack,
+      capturedColor: (c === 'w' ? 'b' : 'w') as 'w' | 'b',
+      advantage: Math.max(0, c === 'w' ? mat.balance : -mat.balance),
+      ratingChange: over ? (c === 'w' ? game.whiteRatingChange : game.blackRatingChange) : null,
+      clock: {
+        baseMs: c === 'w' ? game.whiteClockMs : game.blackClockMs,
+        running: !over && game.clockRunning && game.turn === c,
+        stamp,
+        untimed,
+        active: turnHere,
+      },
+      onLowTime: mine ? () => sounds.play('lowtime') : undefined,
+    };
   };
 
-  const isGameOver = game.status !== 'active';
+  // ── actions ────────────────────────────────────────────────────────────
+  const emit = (event: string, payload: Record<string, unknown> = {}) =>
+    socketRef.current?.emit(event, { gameId, ...payload });
 
-  // Determine result text
-  const getResultText = () => {
-    if (game.status === 'draw') return '½ - ½ Draw';
-    if (isSpectator) {
-      return game.status === 'white_won' ? '🎉 White Won!' : 'Black Won!';
+  const onBoardMove = (m: BoardMove) => {
+    const g = gameRef.current;
+    if (!g || !socketRef.current) return false;
+    try {
+      const c = new Chess(g.fen);
+      const mv = c.move({ from: m.from, to: m.to, promotion: m.promotion });
+      setOptimistic({ fen: c.fen(), from: mv.from, to: mv.to });
+      soundedPly.current = g.moves.length + 1;
+      sounds.play(soundFor(mv.san));
+    } catch {
+      return false;
     }
-    const iWon =
-      (game.status === 'white_won' && isWhite) ||
-      (game.status === 'black_won' && !isWhite);
-    return iWon ? '🎉 You Won!' : 'You Lost';
+    setPremove(null);
+    emit('chess_move', { from: m.from, to: m.to, promotion: m.promotion });
+    return true;
   };
+
+  const step = (to: number) => {
+    const clamped = Math.max(0, Math.min(plies, to));
+    slideForward.current = clamped >= shownPly;
+    setViewPly(clamped === plies ? null : clamped);
+    if (clamped !== shownPly && clamped > 0) {
+      sounds.play(soundFor(game.moves[clamped - 1].san));
+    }
+  };
+
+  const confirmResign = () => { setSheet(null); emit('resign_game'); };
+  const confirmAbort = () => { setSheet(null); emit('abort_game'); };
+  const offerDraw = () => { setSheet(null); emit('offer_draw'); };
+  const iOfferedDraw = game.drawOfferBy === myId;
+  const oppOfferedDraw = !!game.drawOfferBy && game.drawOfferBy !== myId && isPlayer;
+  const newOpponent = () => navigation.replace('ChessLobby', {
+    autoStart: { timeControl: game.timeControl, increment: game.increment, rated: game.rated },
+  });
+  const requestRematch = () => { emit('request_rematch'); setRematchAskedBy(myId ?? null); setRematchDeclined(false); };
+
+  const result = over ? describeResult(game, myId) : null;
+  const title = `${game.rated ? 'Rated' : 'Casual'} · ${controlLabel(game.timeControl, game.increment)}`;
+  const myCat = game.category === 'untimed' ? null : game.category;
+  const myAfter = myColor ? ratingOf(myColor) : null;
+  const myDelta = myColor ? (myColor === 'w' ? game.whiteRatingChange : game.blackRatingChange) : null;
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
+    <View style={{ flex: 1, backgroundColor: CC.bg, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+      {/* header */}
+      <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 }}>
         <SessionHeaderActions
           navigation={navigation}
           session={{
             id: 'chess',
             label: 'Chess',
             icon: 'grid',
-            gradient: GRADIENTS.emerald,
+            gradient: ['#81B64C', '#5D8C37'] as any,
             route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ChessGame', params: { gameId } } } },
           }}
         />
-        <Text style={TYPOGRAPHY.h3}>Chess{isSpectator ? ' · Watching' : ''}</Text>
-        {isSpectator ? (
-          <View style={{ width: 24 }} />
-        ) : (
-          <TouchableOpacity onPress={resign} disabled={isGameOver}>
-            <Ionicons
-              name="flag-outline"
-              size={24}
-              color={isGameOver ? COLORS.textMuted : COLORS.error}
-            />
-          </TouchableOpacity>
-        )}
+        <View style={{ alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name={category.icon as any} size={16} color={category.color} />
+            <Text style={{ color: CC.text, fontWeight: '800', fontSize: 16 }}>{category.label}</Text>
+          </View>
+          <Text style={{ color: CC.muted, fontSize: 12 }}>{title}{!isPlayer ? ' · Watching' : ''}</Text>
+        </View>
+        <TouchableOpacity onPress={() => setSheet('menu')} accessibilityLabel="Game menu" style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name="ellipsis-horizontal" size={24} color={CC.text} />
+        </TouchableOpacity>
       </View>
-
-      <View style={styles.gameContainer}>
-        {/* Black side */}
-        <View style={styles.playerInfo}>
-          <View style={styles.playerDetails}>
-            <Ionicons name="person-circle-outline" size={32} color={COLORS.textMuted} />
-            <Text style={styles.playerName}>
-              {isSpectator ? (game.blackPlayer?.displayName || 'Black') : (opponent?.displayName || 'Opponent')}
-            </Text>
-          </View>
-          <View style={styles.timerBadge}>
-            <Text style={styles.timerText}>{formatTime(isSpectator ? game.blackTime : oppTime)}</Text>
-          </View>
-        </View>
-
-        {/* Board */}
-        <View style={styles.boardWrapper}>
-          <ChessboardComponent
-            fen={localFen}
-            onMove={handleMove}
-            flipped={!isSpectator && !isWhite}
-            disabled={isGameOver || isSpectator}
-          />
-        </View>
-
-        {/* White side */}
-        <View style={styles.playerInfo}>
-          <View style={styles.playerDetails}>
-            <Ionicons name="person-circle" size={32} color={COLORS.primary} />
-            <Text style={styles.playerName}>
-              {isSpectator ? (game.whitePlayer?.displayName || 'White') : 'You'}
-            </Text>
-          </View>
-          <View style={styles.timerBadge}>
-            <Text style={styles.timerText}>{formatTime(isSpectator ? game.whiteTime : myTime)}</Text>
-          </View>
-        </View>
-      </View>
-
-      {isGameOver && (
-        <View style={styles.overlay}>
-          <View style={styles.modal}>
-            <Ionicons
-              name={getResultText().includes('Won') ? 'trophy' : getResultText().includes('Draw') ? 'hand-left' : 'sad'}
-              size={48}
-              color={getResultText().includes('Won') ? '#FFD700' : COLORS.textMuted}
-            />
-            <Text style={[TYPOGRAPHY.h2, { marginTop: 12 }]}>{getResultText()}</Text>
-            <Text style={[TYPOGRAPHY.body2, { marginTop: 6 }]}>
-              {game.status.replace(/_/g, ' ').toUpperCase()}
-            </Text>
-
-            {/* Rematch Section — players only, spectators can't rematch */}
-            <View style={styles.rematchSection}>
-              {isSpectator ? null : rematchDeclined ? (
-                <Text style={[TYPOGRAPHY.body2, { textAlign: 'center' }]}>
-                  Rematch declined
-                </Text>
-              ) : rematchRequestedByMe ? (
-                <View style={styles.waitingRow}>
-                  <ActivityIndicator size="small" color={COLORS.primary} />
-                  <Text style={[TYPOGRAPHY.body2, { marginLeft: 10 }]}>
-                    Waiting for opponent...
-                  </Text>
-                </View>
-              ) : rematchRequested ? (
-                <View>
-                  <Text style={[TYPOGRAPHY.body1, { textAlign: 'center', marginBottom: 12 }]}>
-                    Opponent wants a rematch!
-                  </Text>
-                  <View style={styles.rematchBtnRow}>
-                    <TouchableOpacity style={styles.acceptBtn} onPress={acceptRematch}>
-                      <Ionicons name="checkmark" size={18} color="#FFF" />
-                      <Text style={styles.btnText}>Accept</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.declineBtn} onPress={declineRematch}>
-                      <Ionicons name="close" size={18} color="#FFF" />
-                      <Text style={styles.btnText}>Decline</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ) : (
-                <TouchableOpacity style={styles.rematchBtn} onPress={requestRematch}>
-                  <Ionicons name="refresh" size={18} color="#FFF" />
-                  <Text style={styles.btnText}>Rematch</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <TouchableOpacity style={styles.leaveBtn} onPress={() => navigation.goBack()}>
-              <Text style={{ color: COLORS.textMuted, fontWeight: '500' }}>Leave Game</Text>
-            </TouchableOpacity>
-          </View>
+      {!connected && (
+        <View style={{ backgroundColor: '#7A2F2B', paddingVertical: 4, alignItems: 'center' }}>
+          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>Reconnecting…</Text>
         </View>
       )}
-    </SafeAreaView>
+
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <View style={{ width: boardSize, alignSelf: 'center' }}>
+          <PlayerBar {...barFor(top)} />
+          <View>
+            <Board
+              fen={fenShown}
+              size={boardSize}
+              orientation={orientation}
+              myColor={myColor}
+              interactive={boardInteractive}
+              lastMove={lastMove}
+              theme={theme}
+              onMove={onBoardMove}
+              premove={premove}
+              onPremove={setPremove}
+              slideLastMove={!reviewing || slideForward.current}
+            />
+            {!!toast && (
+              <View pointerEvents="none" style={{ position: 'absolute', top: 10, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.78)', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18 }}>
+                <Text style={{ color: '#fff', fontWeight: '700' }}>{toast}</Text>
+              </View>
+            )}
+            {reviewing && (
+              <TouchableOpacity
+                onPress={() => step(plies)}
+                style={{ position: 'absolute', bottom: 8, alignSelf: 'center', backgroundColor: CC.green, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 18 }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 13 }}>Back to live position</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <PlayerBar {...barFor(bottom)} />
+        </View>
+      </View>
+
+      <MoveStrip moves={game.moves} viewPly={shownPly} onSelect={(p) => step(p)} />
+
+      {/* draw offer / rematch banners */}
+      {oppOfferedDraw && !over && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, backgroundColor: CC.panel }}>
+          <Text style={{ flex: 1, color: CC.text, fontWeight: '700' }}>Your opponent offers a draw</Text>
+          <TouchableOpacity onPress={() => emit('answer_draw', { accept: false })} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6, backgroundColor: '#4B4845' }}>
+            <Text style={{ color: '#fff', fontWeight: '800' }}>Decline</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => emit('answer_draw', { accept: true })} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 6, backgroundColor: CC.green }}>
+            <Text style={{ color: '#fff', fontWeight: '800' }}>Accept</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {iOfferedDraw && !over && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, backgroundColor: CC.panel }}>
+          <Text style={{ flex: 1, color: CC.muted, fontWeight: '600' }}>Draw offer sent…</Text>
+          <TouchableOpacity onPress={() => emit('answer_draw', { accept: false })}>
+            <Text style={{ color: CC.green, fontWeight: '800' }}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {over && isPlayer && !showResult && rematchAskedBy && rematchAskedBy !== myId && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, backgroundColor: CC.panel }}>
+          <Text style={{ flex: 1, color: CC.text, fontWeight: '700' }}>Opponent wants a rematch</Text>
+          <TouchableOpacity onPress={() => emit('decline_rematch')}><Text style={{ color: CC.muted, fontWeight: '800' }}>Decline</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => emit('accept_rematch')}><Text style={{ color: CC.green, fontWeight: '800' }}>Accept</Text></TouchableOpacity>
+        </View>
+      )}
+
+      {/* controls */}
+      <View style={{ height: 64, flexDirection: 'row', backgroundColor: CC.panel, borderTopWidth: 1, borderTopColor: CC.line }}>
+        {isPlayer && !over ? (
+          <>
+            <Pill icon="menu" label="Options" onPress={() => setSheet('menu')} />
+            <Pill icon="remove-circle-outline" label="Draw" disabled={plies < 2 || iOfferedDraw} onPress={() => setSheet('draw')} />
+            {plies < 2
+              ? <Pill icon="close-circle-outline" label="Abort" tone="danger" onPress={() => setSheet('abort')} />
+              : <Pill icon="flag-outline" label="Resign" tone="danger" onPress={() => setSheet('resign')} />}
+          </>
+        ) : isPlayer && over ? (
+          <>
+            <Pill icon="refresh" label="Rematch" tone="primary" disabled={rematchAskedBy === myId || rematchDeclined} onPress={requestRematch} />
+            <Pill icon="search" label="New game" onPress={newOpponent} />
+            <Pill icon="list" label="Moves" onPress={() => setSheet('moves')} />
+          </>
+        ) : (
+          <>
+            <Pill icon="menu" label="Options" onPress={() => setSheet('menu')} />
+            <Pill icon="swap-vertical" label="Flip" onPress={() => setFlipped((f) => !f)} />
+            <Pill icon="list" label="Moves" onPress={() => setSheet('moves')} />
+          </>
+        )}
+        <Pill icon="chevron-back" label="Back" disabled={shownPly === 0} onPress={() => step(shownPly - 1)} />
+        <Pill icon="chevron-forward" label="Forward" disabled={shownPly >= plies} onPress={() => step(shownPly + 1)} />
+      </View>
+
+      {/* ── sheets ── */}
+      <Sheet visible={sheet === 'resign'} onClose={() => setSheet(null)} style={{ backgroundColor: CC.panel }}>
+        <View style={{ padding: 20, gap: 14 }}>
+          <Text style={{ color: CC.text, fontSize: 20, fontWeight: '800' }}>Resign this game?</Text>
+          <Text style={{ color: CC.muted }}>{game.rated ? 'You will lose rating points.' : 'This is a casual game.'}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <BigButton label="Keep playing" kind="gray" onPress={() => setSheet(null)} />
+            <BigButton label="Resign" onPress={confirmResign} />
+          </View>
+        </View>
+      </Sheet>
+      <Sheet visible={sheet === 'abort'} onClose={() => setSheet(null)} style={{ backgroundColor: CC.panel }}>
+        <View style={{ padding: 20, gap: 14 }}>
+          <Text style={{ color: CC.text, fontSize: 20, fontWeight: '800' }}>Abort this game?</Text>
+          <Text style={{ color: CC.muted }}>Nobody has moved enough to count, so there is no rating change.</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <BigButton label="Keep playing" kind="gray" onPress={() => setSheet(null)} />
+            <BigButton label="Abort" onPress={confirmAbort} />
+          </View>
+        </View>
+      </Sheet>
+      <Sheet visible={sheet === 'draw'} onClose={() => setSheet(null)} style={{ backgroundColor: CC.panel }}>
+        <View style={{ padding: 20, gap: 14 }}>
+          <Text style={{ color: CC.text, fontSize: 20, fontWeight: '800' }}>Offer a draw?</Text>
+          <Text style={{ color: CC.muted }}>Your opponent can accept or decline.</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <BigButton label="Cancel" kind="gray" onPress={() => setSheet(null)} />
+            <BigButton label="Offer draw" onPress={offerDraw} />
+          </View>
+        </View>
+      </Sheet>
+      <Sheet visible={sheet === 'moves'} onClose={() => setSheet(null)} style={{ backgroundColor: CC.panel }}>
+        <View style={{ padding: 16 }}>
+          <Text style={{ color: CC.text, fontSize: 18, fontWeight: '800', marginBottom: 8 }}>Moves</Text>
+          <MoveTable moves={game.moves} viewPly={shownPly} increment={game.increment} onSelect={(p) => { step(p); setSheet(null); }} />
+        </View>
+      </Sheet>
+      <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} style={{ backgroundColor: CC.panel }}>
+        <View style={{ padding: 20, gap: 16 }}>
+          <Text style={{ color: CC.text, fontSize: 18, fontWeight: '800' }}>Options</Text>
+          <View>
+            <Text style={{ color: CC.muted, fontSize: 12, fontWeight: '700', marginBottom: 8 }}>BOARD</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {BOARD_THEMES.map((t) => (
+                <TouchableOpacity
+                  key={t.id}
+                  onPress={() => { setThemeId(t.id); saveBoardThemeId(t.id); }}
+                  accessibilityLabel={`${t.name} board`}
+                  style={{ width: 48, height: 48, borderRadius: 6, overflow: 'hidden', borderWidth: 3, borderColor: themeId === t.id ? CC.green : 'transparent' }}
+                >
+                  <View style={{ flexDirection: 'row', flex: 1 }}>
+                    <View style={{ flex: 1, backgroundColor: t.light }} />
+                    <View style={{ flex: 1, backgroundColor: t.dark }} />
+                  </View>
+                  <View style={{ flexDirection: 'row', flex: 1 }}>
+                    <View style={{ flex: 1, backgroundColor: t.dark }} />
+                    <View style={{ flex: 1, backgroundColor: t.light }} />
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+          <TouchableOpacity onPress={() => sounding(!soundOn)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name={soundOn ? 'volume-high' : 'volume-mute'} size={22} color={CC.text} />
+            <Text style={{ flex: 1, color: CC.text, fontWeight: '700', fontSize: 16 }}>Sound & haptics</Text>
+            <Text style={{ color: soundOn ? CC.green : CC.muted, fontWeight: '800' }}>{soundOn ? 'On' : 'Off'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => { setFlipped((f) => !f); setSheet(null); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="swap-vertical" size={22} color={CC.text} />
+            <Text style={{ flex: 1, color: CC.text, fontWeight: '700', fontSize: 16 }}>Flip board</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setSheet('moves')} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Ionicons name="list" size={22} color={CC.text} />
+            <Text style={{ flex: 1, color: CC.text, fontWeight: '700', fontSize: 16 }}>Move list</Text>
+          </TouchableOpacity>
+        </View>
+      </Sheet>
+
+      {/* result */}
+      <Sheet visible={over && showResult} onClose={() => setShowResult(false)} style={{ backgroundColor: CC.panel }}>
+        {result && (
+          <View style={{ padding: 22, alignItems: 'center', gap: 6 }}>
+            <Ionicons
+              name={result.tone === 'win' ? 'trophy' : result.tone === 'loss' ? 'sad-outline' : 'git-compare-outline'}
+              size={42}
+              color={result.tone === 'win' ? CC.gold : result.tone === 'loss' ? CC.red : CC.muted}
+            />
+            <Text style={{ color: CC.text, fontSize: 28, fontWeight: '900' }}>{result.title}</Text>
+            <Text style={{ color: CC.muted, fontSize: 15 }}>{result.sub}</Text>
+            {isPlayer && game.rated && myAfter != null && myDelta != null && myCat && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, backgroundColor: CC.panel2 }}>
+                <Ionicons name={CATEGORY_META[myCat].icon as any} size={18} color={CATEGORY_META[myCat].color} />
+                <Text style={{ color: CC.text, fontWeight: '800', fontSize: 20 }}>{myAfter}</Text>
+                <Text style={{ color: myDelta >= 0 ? CC.green : CC.red, fontWeight: '800', fontSize: 16 }}>
+                  {myDelta >= 0 ? `+${myDelta}` : myDelta}
+                </Text>
+              </View>
+            )}
+            {isPlayer && rematchAskedBy && rematchAskedBy !== myId && (
+              <Text style={{ color: CC.text, fontWeight: '700', marginTop: 10 }}>Your opponent wants a rematch</Text>
+            )}
+            {isPlayer && rematchDeclined && <Text style={{ color: CC.muted, marginTop: 10 }}>Rematch declined</Text>}
+            {isPlayer ? (
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, alignSelf: 'stretch' }}>
+                {rematchAskedBy && rematchAskedBy !== myId ? (
+                  <>
+                    <BigButton label="Decline" kind="gray" onPress={() => emit('decline_rematch')} />
+                    <BigButton label="Accept" onPress={() => emit('accept_rematch')} />
+                  </>
+                ) : (
+                  <>
+                    <BigButton
+                      label={rematchAskedBy === myId ? 'Waiting…' : 'Rematch'}
+                      icon="refresh"
+                      onPress={() => { if (rematchAskedBy !== myId && !rematchDeclined) requestRematch(); }}
+                    />
+                    <BigButton label="New opponent" kind="gray" onPress={newOpponent} />
+                  </>
+                )}
+              </View>
+            ) : null}
+            <TouchableOpacity onPress={() => setShowResult(false)} style={{ marginTop: 14, padding: 8 }}>
+              <Text style={{ color: CC.green, fontWeight: '800' }}>Review game</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </Sheet>
+    </View>
   );
 }
