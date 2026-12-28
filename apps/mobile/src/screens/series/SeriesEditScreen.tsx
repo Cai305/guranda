@@ -29,7 +29,7 @@ export default function SeriesEditScreen({ navigation, route }: any) {
   const [mode, setMode] = useState<SeriesMode>('SERIAL');
   const [autoTag, setAutoTag] = useState('');
   const [isPublic, setIsPublic] = useState(true);
-  const [picked, setPicked] = useState<SeriesItemRef[]>([]);
+  const [picked, setPicked] = useState<SeriesItemRef[]>(() => (route?.params?.preselect ? [route.params.preselect as SeriesItemRef] : []));
   const [content, setContent] = useState<PickerContent | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

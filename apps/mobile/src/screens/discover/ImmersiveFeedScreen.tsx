@@ -28,6 +28,7 @@ import { formatCurrency, formatCount } from '../../utils/format';
 import { enterLiveStream, RealLiveStream } from '../../data/liveApi';
 import { useEffectiveModules, openModule, LifeModule } from '../../config/modules';
 import { lookupSeries, SeriesBadge, partLabel } from '../../data/seriesApi';
+import AddToSeriesSheet from '../../components/series/AddToSeriesSheet';
 import {
   StreamItem, StatusItem, PerformanceItem, buildAllStream, FOR_YOU_WEIGHTS, fetchMorePosts, fetchMoreChallenges, fetchMoreVideos,
   fetchMoreLive, fetchMoreStatuses, fetchMoreEvents, fetchMoreAds, fetchMorePerformances,
@@ -66,6 +67,28 @@ function FeedBack({ navigation, styles }: { navigation: any; styles: any }) {
     <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()} hitSlop={10}>
       <Ionicons name="chevron-back" size={22} color="#fff" />
     </TouchableOpacity>
+  );
+}
+
+// Rail button + sheet that lets a creator drop their own video or post into
+// one of their series (or start a new one with it).
+function AddToSeriesButton({ item, navigation }: { item: { type: 'VIDEO' | 'POST'; id: string }; navigation: any }) {
+  const styles = useFeedStyles();
+  const [open, setOpen] = useState(false);
+  const hasSeries = !!useContext(SeriesCtx)[item.id];
+  return (
+    <>
+      <TouchableOpacity style={styles.railBtn} onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Add to a series">
+        <Ionicons name={hasSeries ? 'layers' : 'layers-outline'} size={RAIL_ICON_SIZE.save} color={hasSeries ? '#c4b5fd' : '#fff'} />
+        <Text style={styles.railLabel}>Series</Text>
+      </TouchableOpacity>
+      <AddToSeriesSheet
+        visible={open}
+        item={item}
+        onClose={() => setOpen(false)}
+        onCreateNew={() => { setOpen(false); navigation.navigate('SeriesEdit', { preselect: item }); }}
+      />
+    </>
   );
 }
 
@@ -484,6 +507,7 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
         <TouchableOpacity style={styles.railBtn} onPress={toggleSave}>
           <Ionicons name={savedLater ? 'bookmark' : 'bookmark-outline'} size={RAIL_ICON_SIZE.save} color={savedLater ? '#FBBF24' : '#fff'} />
         </TouchableOpacity>
+        {isOwner && <AddToSeriesButton item={{ type: 'VIDEO', id: video.id }} navigation={navigation} />}
       </View>
 
       <View style={styles.bottomInfo}>
@@ -724,6 +748,7 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
         <TouchableOpacity style={styles.railBtn} onPress={toggleBookmark}>
           <Ionicons name={bookmarked ? 'bookmark' : 'bookmark-outline'} size={RAIL_ICON_SIZE.save} color={bookmarked ? '#FBBF24' : '#fff'} />
         </TouchableOpacity>
+        {post.authorId === user?.userId && <AddToSeriesButton item={{ type: 'POST', id: post.id }} navigation={navigation} />}
       </View>
 
       <View style={styles.bottomInfo}>

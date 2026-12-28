@@ -756,6 +756,23 @@ export default function ProfileScreen({ navigation }: any) {
           </View>
         </TouchableOpacity>
 
+        <TouchableOpacity
+          style={[styles.card, { marginTop: SPACING.sm }]}
+          activeOpacity={0.7}
+          onPress={() => navigation.navigate('SeriesHome', { tab: 'mine' })}
+        >
+          <View style={styles.cardRow}>
+            <View style={[styles.rowIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+              <Ionicons name="layers" size={20} color={COLORS.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowTitle}>My Series</Text>
+              <Text style={styles.rowDetail}>Group your videos and posts into series people can follow</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+          </View>
+        </TouchableOpacity>
+
         {/* My Business — Dashboard / Listings / Properties */}
         <Text style={styles.zoneSubLabel}>My Business</Text>
         <View style={styles.card}>

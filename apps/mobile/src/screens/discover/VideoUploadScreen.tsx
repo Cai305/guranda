@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, Image, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,7 @@ import { API_BASE_URL, fetchApi, xhrUploadFormData } from '../../utils/api';
 import { startUpload, updateUploadProgress, markUploadFinishing, finishUpload, failUpload, notify } from '../../utils/uploadStatusStore';
 import { generateVideoThumbnail } from '../../utils/videoThumbnail';
 import { formatCurrency } from '../../utils/format';
+import { SeriesCard, getMySeries, addToSeries } from '../../data/seriesApi';
 
 const CATEGORIES = ['Gaming', 'Music', 'Education', 'Cooking', 'Sports', 'Comedy', 'Technology', 'Fashion', 'Travel', 'Fitness', 'Art', 'Science', 'News', 'DIY', 'Finance'];
 const MIN_DURATION_S = 45;
@@ -36,6 +37,10 @@ export default function VideoUploadScreen({ navigation }: any) {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [tags, setTags] = useState('');
+  // Optional: put this video straight into one of your series.
+  const [mySeries, setMySeries] = useState<SeriesCard[]>([]);
+  const [seriesId, setSeriesId] = useState<string | null>(null);
+  useEffect(() => { getMySeries().then(setMySeries).catch(() => {}); }, []);
   const [videoUri, setVideoUri] = useState<string | null>(null);
   const [videoDuration, setVideoDuration] = useState<number | null>(null);
   const [durationError, setDurationError] = useState('');
@@ -213,6 +218,15 @@ export default function VideoUploadScreen({ navigation }: any) {
         }
       }
 
+      if (seriesId && uploadedVideo?.id) {
+        try {
+          await addToSeries(seriesId, [{ type: 'VIDEO', id: uploadedVideo.id }]);
+          notify('success', 'Added to your series');
+        } catch (e: any) {
+          notify('warning', `Video uploaded, but it was not added to the series: ${e.message || 'unknown error'}`);
+        }
+      }
+
       navigation.navigate('Discovery');
     } catch (e: any) {
       // Stay on this screen on failure — the video (title, description,
@@ -369,6 +383,24 @@ export default function VideoUploadScreen({ navigation }: any) {
             value={tags}
             onChangeText={setTags}
           />
+        </View>
+
+        {/* Series (optional) */}
+        <View style={styles.field}>
+          <Text style={styles.label}>Add to a series (optional)</Text>
+          <View style={styles.catGrid}>
+            <TouchableOpacity style={[styles.catChip, seriesId === null && styles.catChipActive]} onPress={() => setSeriesId(null)}>
+              <Text style={[styles.catChipText, seriesId === null && styles.catChipTextActive]}>None</Text>
+            </TouchableOpacity>
+            {mySeries.map((x) => (
+              <TouchableOpacity key={x.id} style={[styles.catChip, seriesId === x.id && styles.catChipActive]} onPress={() => setSeriesId(x.id)}>
+                <Text style={[styles.catChipText, seriesId === x.id && styles.catChipTextActive]}>{x.title}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity style={styles.catChip} onPress={() => navigation.navigate('SeriesEdit')}>
+              <Text style={styles.catChipText}>+ New series</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Video type */}
