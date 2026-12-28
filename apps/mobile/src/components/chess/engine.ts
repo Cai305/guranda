@@ -662,6 +662,8 @@ export interface SearchOptions {
   /** Score every root move with a full window (needed to add human-like noise). */
   exact?: boolean;
   maxNodes?: number;
+  /** Search even when there is only one legal move (for analysis, which needs a real score). */
+  analyse?: boolean;
 }
 export interface SearchResult {
   move: string | null;
@@ -709,6 +711,25 @@ export function setPosition(movesUci: string[], fen: string = START_FEN): boolea
   return true;
 }
 
+/** The current position as a FEN string (the move counter is not tracked). */
+export function getFen(): string {
+  const rows: string[] = [];
+  for (let r = 7; r >= 0; r--) {
+    let row = '', empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = board[r * 16 + f];
+      if (!p) { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      const ch = 'pnbrqk'[(p & 7) - 1];
+      row += p & 8 ? ch : ch.toUpperCase();
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  const cs = (castle & 1 ? 'K' : '') + (castle & 2 ? 'Q' : '') + (castle & 4 ? 'k' : '') + (castle & 8 ? 'q' : '');
+  return rows.join('/') + ' ' + (side === 0 ? 'w' : 'b') + ' ' + (cs || '-') + ' ' + (ep >= 0 ? sqName(ep) : '-') + ' ' + half + ' 1';
+}
+
 export function isInCheck(): boolean { return attacked(kingSq[side], side ^ 1); }
 export function sideToMove(): 'w' | 'b' { return side === 0 ? 'w' : 'b'; }
 export function staticEval(): number { return evaluate(); }
@@ -741,7 +762,7 @@ export function search(opts: SearchOptions): SearchResult {
   let rootScores = new Array<number>(roots.length).fill(0);
   let bestMove = order[0], bestScore = 0, doneDepth = 0;
   let all: { move: string; score: number }[] = order.map((m) => ({ move: moveToUci(m), score: 0 }));
-  if (roots.length === 1 && !opts.exact) {
+  if (roots.length === 1 && !opts.exact && !opts.analyse) {
     return { move: moveToUci(roots[0]), score: 0, depth: 0, nodes: 0, all };
   }
 

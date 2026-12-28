@@ -313,6 +313,16 @@ export default function ChessGameScreen({ route, navigation }: any) {
   const title = `${game.rated ? 'Rated' : 'Casual'} · ${controlLabel(game.timeControl, game.increment)}`;
   const myCat = game.category === 'untimed' ? null : game.category;
   const myAfter = myColor ? ratingOf(myColor) : null;
+  const openAnalysis = () => {
+    setSheet(null);
+    setShowResult(false);
+    navigation.navigate('ChessAnalysis', {
+      sans: game.moves.map((m) => m.san),
+      white: playerOf('w')?.displayName || 'White',
+      black: playerOf('b')?.displayName || 'Black',
+      orientation: myColor ?? 'w',
+    });
+  };
   const myDelta = myColor ? (myColor === 'w' ? game.whiteRatingChange : game.blackRatingChange) : null;
 
   return (
@@ -425,7 +435,7 @@ export default function ChessGameScreen({ route, navigation }: any) {
           <>
             <Pill icon="refresh" label="Rematch" tone="primary" disabled={rematchAskedBy === myId || rematchDeclined} onPress={requestRematch} />
             <Pill icon="search" label="New game" onPress={newOpponent} />
-            <Pill icon="list" label="Moves" onPress={() => setSheet('moves')} />
+            <Pill icon="analytics" label="Analyse" onPress={openAnalysis} disabled={plies < 2} />
           </>
         ) : (
           <>
@@ -559,9 +569,16 @@ export default function ChessGameScreen({ route, navigation }: any) {
                 )}
               </View>
             ) : null}
-            <TouchableOpacity onPress={() => setShowResult(false)} style={{ marginTop: 14, padding: 8 }}>
-              <Text style={{ color: CC.green, fontWeight: '800' }}>Review game</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 22, marginTop: 14 }}>
+              <TouchableOpacity onPress={() => setShowResult(false)} style={{ padding: 8 }}>
+                <Text style={{ color: CC.green, fontWeight: '800' }}>Review game</Text>
+              </TouchableOpacity>
+              {plies >= 2 && (
+                <TouchableOpacity onPress={openAnalysis} style={{ padding: 8 }}>
+                  <Text style={{ color: CC.green, fontWeight: '800' }}>Analyse game</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         )}
       </Sheet>

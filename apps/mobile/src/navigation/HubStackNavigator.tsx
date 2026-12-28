@@ -13,6 +13,9 @@ import ChessLeaderboardScreen from '../screens/hub/ChessLeaderboardScreen';
 import ChessHistoryScreen from '../screens/hub/ChessHistoryScreen';
 import ChessBotsScreen from '../screens/hub/ChessBotsScreen';
 import ChessBotGameScreen from '../screens/hub/ChessBotGameScreen';
+import ChessPuzzlesScreen from '../screens/hub/ChessPuzzlesScreen';
+import ChessPuzzleScreen from '../screens/hub/ChessPuzzleScreen';
+import ChessAnalysisScreen from '../screens/hub/ChessAnalysisScreen';
 import LudoLobbyScreen from '../screens/hub/LudoLobbyScreen';
 import LudoGameScreen from '../screens/hub/LudoGameScreen';
 import MurabarabaLobbyScreen from '../screens/hub/MurabarabaLobbyScreen';
@@ -135,6 +138,9 @@ export default function HubStackNavigator() {
       <Stack.Screen name="ChessHistory" component={ChessHistoryScreen} />
       <Stack.Screen name="ChessBots" component={ChessBotsScreen} />
       <Stack.Screen name="ChessBotGame" component={ChessBotGameScreen} />
+      <Stack.Screen name="ChessPuzzles" component={ChessPuzzlesScreen} />
+      <Stack.Screen name="ChessPuzzle" component={ChessPuzzleScreen} />
+      <Stack.Screen name="ChessAnalysis" component={ChessAnalysisScreen} />
       <Stack.Screen name="LudoLobby" component={LudoLobbyScreen} />
       <Stack.Screen name="LudoGame" component={LudoGameScreen} />
       <Stack.Screen name="MurabarabaLobby" component={MurabarabaLobbyScreen} />

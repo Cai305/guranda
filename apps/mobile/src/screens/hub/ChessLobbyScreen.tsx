@@ -343,6 +343,15 @@ export default function ChessLobbyScreen({ navigation, route }: any) {
             <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Play a bot</Text>
           </TouchableOpacity>
         </View>
+        <TouchableOpacity
+          disabled={searching}
+          onPress={() => navigation.navigate('ChessPuzzles')}
+          accessibilityRole="button"
+          style={{ marginTop: 10, minHeight: 46, borderRadius: 10, backgroundColor: '#3A3835', borderBottomWidth: 4, borderBottomColor: '#2C2A28', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: searching ? 0.5 : 1 }}
+        >
+          <Ionicons name="extension-puzzle" size={20} color={CC.green} />
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16 }}>Puzzles</Text>
+        </TouchableOpacity>
       </View>
 
 
