@@ -392,12 +392,7 @@ export default function HomeScreen({ navigation }: any) {
       gap: SPACING.md,
     },
     chatCard: {
-      width: 110,
-      backgroundColor: COLORS.glass,
-      borderWidth: 1,
-      borderColor: COLORS.glassBorder,
-      borderRadius: RADIUS.md,
-      padding: SPACING.md,
+      width: 76,
       alignItems: 'center',
     },
     chatAvatar: {
@@ -774,10 +769,10 @@ export default function HomeScreen({ navigation }: any) {
         )}
 
         {/* ===== Trending & events ===== */}
-        <SectionHeader title="Upcoming events" onSeeAll={() => navigation.navigate('Life', { screen: 'EventsHome' })} seeAllLabel="Events" />
-        <View style={{ paddingHorizontal: SPACING.lg, gap: SPACING.md }}>
-          {upcomingEvents.length > 0 ? (
-            upcomingEvents.map(ev => (
+        <SectionHeader title="Upcoming events" onSeeAll={() => navigation.navigate('Life', { screen: 'EventsHome' })} />
+        {upcomingEvents.length > 0 ? (
+          <View style={{ paddingHorizontal: SPACING.lg, gap: SPACING.md }}>
+            {upcomingEvents.map(ev => (
               <TouchableOpacity
                 key={ev.id}
                 style={styles.eventRow}
@@ -793,21 +788,22 @@ export default function HomeScreen({ navigation }: any) {
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={COLORS.textMuted} />
               </TouchableOpacity>
-            ))
-          ) : (
-            <TouchableOpacity
-              style={styles.emptyCard}
-              activeOpacity={0.8}
-              onPress={() => navigation.navigate('Life', { screen: 'EventsHome' })}
-            >
-              <Ionicons name="calendar-outline" size={22} color={COLORS.secondary} />
-              <Text style={styles.emptyCardText}>No upcoming events yet — browse Events</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+            ))}
+          </View>
+        ) : (
+          // outside the padded list: emptyCard brings its own side margin, like the Communities one
+          <TouchableOpacity
+            style={styles.emptyCard}
+            activeOpacity={0.8}
+            onPress={() => navigation.navigate('Life', { screen: 'EventsHome' })}
+          >
+            <Ionicons name="calendar-outline" size={22} color={COLORS.secondary} />
+            <Text style={styles.emptyCardText}>No upcoming events yet — browse Events</Text>
+          </TouchableOpacity>
+        )}
 
         {/* ===== Achievements ===== */}
-        <SectionHeader title="Achievements" onSeeAll={() => navigation.navigate('Achievements')} seeAllLabel="See All" />
+        <SectionHeader title="Achievements" onSeeAll={() => navigation.navigate('Achievements')} />
         <View style={{ paddingHorizontal: SPACING.lg }}>
           <TouchableOpacity
             style={styles.achievementCard}
