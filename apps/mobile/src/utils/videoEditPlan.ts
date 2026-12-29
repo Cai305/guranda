@@ -23,6 +23,8 @@ export interface EditPlanClip {
   id: string;
   sourceUrl: string;
   sourceType: 'RECORDED' | 'LIBRARY';
+  /** A photo, shown still for the trimmed length. Absent means video. */
+  mediaType?: 'video' | 'image';
   trimStartMs: number;
   trimEndMs: number | null;
   /** Continuous, not a fixed multiplier chip — real CapCut-style range. */

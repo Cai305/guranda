@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, FlatList, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, FlatList, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
@@ -7,6 +7,8 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useTheme } from '../context/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi, uploadMedia } from '../utils/api';
+import { listSounds, setSoundSaved, formatTime, Sound, SoundTab } from '../data/soundsApi';
+import { notify } from '../utils/notify';
 import { returnWithResult } from '../navigation/returnWithResult';
 
 export interface PickedSong {
@@ -29,10 +31,13 @@ export default function SongPickerScreen({ navigation, route }: any) {
   const { COLORS } = theme;
   const returnScreen: string = route?.params?.returnScreen ?? 'Explore';
   const returnParamKey: string = route?.params?.returnParamKey ?? 'pickedSong';
+  // Opened to look around rather than to hand a song back to a screen.
+  const browse: boolean = !!route?.params?.browse;
 
-  const [tab, setTab] = useState<'library' | 'mine'>('library');
+  const [tab, setTab] = useState<SoundTab>('trending');
   const [query, setQuery] = useState('');
-  const [songs, setSongs] = useState<PickedSong[]>([]);
+  const [songs, setSongs] = useState<Sound[]>([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
 
@@ -45,17 +50,14 @@ export default function SongPickerScreen({ navigation, route }: any) {
   const previewPlayer = useAudioPlayer(null);
   const previewStatus = useAudioPlayerStatus(previewPlayer);
 
-  const load = useCallback(async (t: 'library' | 'mine', q: string) => {
+  const load = useCallback(async (t: SoundTab, q: string) => {
     setLoading(true);
+    setFailed(false);
     try {
-      const qs = new URLSearchParams();
-      if (t === 'mine') qs.set('mine', 'true');
-      if (q.trim()) qs.set('query', q.trim());
-      const res = await fetchApi(`/songs?${qs.toString()}`);
-      const data = await res.json();
-      setSongs(Array.isArray(data) ? data : []);
+      setSongs(await listSounds(t, q));
     } catch {
       setSongs([]);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -79,8 +81,27 @@ export default function SongPickerScreen({ navigation, route }: any) {
     setPreviewingId(song.id);
   };
 
+  const openSound = (song: PickedSong) => {
+    previewPlayer.pause();
+    setPreviewingId(null);
+    navigation.navigate('Sound', { songId: song.id });
+  };
+
+  const toggleSaved = async (song: Sound) => {
+    const saved = !song.saved;
+    const mark = (value: boolean) => setSongs((prev) => prev.map((s) => (s.id === song.id ? { ...s, saved: value } : s)));
+    mark(saved);
+    try {
+      await setSoundSaved(song.id, saved);
+    } catch (e: any) {
+      mark(!saved);
+      notify('Not saved', e?.message || 'Please try again.');
+    }
+  };
+
   const pick = (song: PickedSong) => {
     previewPlayer.pause();
+    if (browse) { openSound(song); return; }
     const result = { [returnParamKey]: song };
     if (!returnWithResult(navigation, returnScreen, result)) navigation.navigate(returnScreen, result);
   };
@@ -95,7 +116,7 @@ export default function SongPickerScreen({ navigation, route }: any) {
 
   const submitUpload = async () => {
     if (!uploadFile || !uploadTitle.trim() || !uploadArtist.trim()) {
-      Alert.alert('Missing info', 'Add a title, artist name, and an audio file.');
+      notify('Missing info', 'Add a title, artist name, and an audio file.');
       return;
     }
     setUploading(true);
@@ -114,7 +135,7 @@ export default function SongPickerScreen({ navigation, route }: any) {
       setUploadArtist('');
       pick(song);
     } catch (e: any) {
-      Alert.alert('Upload failed', e.message || 'Something went wrong.');
+      notify('Upload failed', e.message || 'Something went wrong.');
     } finally {
       setUploading(false);
     }
@@ -158,17 +179,16 @@ export default function SongPickerScreen({ navigation, route }: any) {
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={22} color={COLORS.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Pick a song</Text>
+        <Text style={styles.headerTitle}>{browse ? 'Sounds' : 'Pick a song'}</Text>
         <View style={{ width: 40 }} />
       </View>
 
       <View style={styles.tabRow}>
-        <TouchableOpacity style={[styles.tabChip, { backgroundColor: tab === 'library' ? COLORS.primary : 'transparent' }]} onPress={() => setTab('library')}>
-          <Text style={[styles.tabChipText, { color: tab === 'library' ? '#fff' : COLORS.textMuted }]}>Library</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.tabChip, { backgroundColor: tab === 'mine' ? COLORS.primary : 'transparent' }]} onPress={() => setTab('mine')}>
-          <Text style={[styles.tabChipText, { color: tab === 'mine' ? '#fff' : COLORS.textMuted }]}>My Sounds</Text>
-        </TouchableOpacity>
+        {([['trending', 'Trending'], ['saved', 'Saved'], ['mine', 'My Sounds']] as [SoundTab, string][]).map(([key, label]) => (
+          <TouchableOpacity key={key} style={[styles.tabChip, { backgroundColor: tab === key ? COLORS.primary : 'transparent' }]} onPress={() => setTab(key)}>
+            <Text style={[styles.tabChipText, { color: tab === key ? '#fff' : COLORS.textMuted }]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       <View style={styles.searchBar}>
@@ -187,7 +207,13 @@ export default function SongPickerScreen({ navigation, route }: any) {
         <View style={styles.emptyWrap}>
           <Ionicons name="musical-notes-outline" size={40} color={COLORS.textMuted} />
           <Text style={styles.emptyText}>
-            {tab === 'mine' ? "You haven't uploaded any sounds yet." : 'No open-library sounds yet — be the first to upload one.'}
+            {failed
+              ? 'Could not load sounds. Check your connection and try again.'
+              : tab === 'mine'
+                ? "You haven't uploaded any sounds yet."
+                : tab === 'saved'
+                  ? 'Sounds you save show up here.'
+                  : 'No sounds yet. Be the first to upload one.'}
           </Text>
         </View>
       ) : (
@@ -200,12 +226,18 @@ export default function SongPickerScreen({ navigation, route }: any) {
               <TouchableOpacity style={styles.playBtn} onPress={() => togglePreview(item)}>
                 <Ionicons name={previewingId === item.id && previewStatus.playing ? 'pause' : 'play'} size={18} color={COLORS.text} />
               </TouchableOpacity>
-              <View style={{ flex: 1 }}>
+              <TouchableOpacity style={{ flex: 1 }} onPress={() => openSound(item)} accessibilityLabel={`Open ${item.title}`}>
                 <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-                <Text style={styles.rowSub} numberOfLines={1}>{item.artistName} · {Math.round(item.durationSeconds)}s</Text>
-              </View>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {item.artistName} · {formatTime(item.durationSeconds * 1000)}
+                  {item.useCount > 0 ? ` · used ${item.useCount}×` : ''}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => toggleSaved(item)} hitSlop={8} accessibilityLabel={item.saved ? 'Remove from saved' : 'Save sound'}>
+                <Ionicons name={item.saved ? 'bookmark' : 'bookmark-outline'} size={20} color={item.saved ? COLORS.primary : COLORS.textMuted} />
+              </TouchableOpacity>
               <TouchableOpacity style={styles.useBtn} onPress={() => pick(item)}>
-                <Text style={styles.useBtnText}>Use</Text>
+                <Text style={styles.useBtnText}>{browse ? 'Open' : 'Use'}</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -228,7 +260,7 @@ export default function SongPickerScreen({ navigation, route }: any) {
             <Text style={styles.fieldLabel}>ARTIST</Text>
             <TextInput style={styles.fieldInput} value={uploadArtist} onChangeText={setUploadArtist} placeholder="Artist name" placeholderTextColor={COLORS.textMuted} />
             <TouchableOpacity style={[styles.submitBtn, { opacity: uploading ? 0.6 : 1 }]} onPress={submitUpload} disabled={uploading}>
-              {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Upload &amp; use</Text>}
+              {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>{browse ? 'Upload' : 'Upload & use'}</Text>}
             </TouchableOpacity>
           </View>
         </>

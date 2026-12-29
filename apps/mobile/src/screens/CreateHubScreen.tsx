@@ -32,6 +32,7 @@ function CreateOptionCard({ opt, style, iconWrapStyle, titleStyle, hintStyle, ch
 const OPTIONS = [
   { key: 'video', icon: 'videocam', color: '#EC4899', title: 'New video', hint: 'Record or upload clips, then trim, filter, add text & music', route: 'MultiClipCapture' },
   { key: 'templates', icon: 'grid', color: '#6366F1', title: 'Templates', hint: 'Start from a ready-made filter + music combo', route: 'Templates' },
+  { key: 'sounds', icon: 'musical-notes', color: '#10B981', title: 'Sounds', hint: 'Find a trending sound and make your own video with it', route: 'SongPicker' },
   { key: 'sync', icon: 'mic', color: '#8B5CF6', title: 'Lip Sync', hint: 'Pick a song and perform to it', route: 'CreateLipSync' },
 ] as const;
 
@@ -66,7 +67,7 @@ export default function CreateHubScreen({ navigation }: any) {
       </View>
 
       {OPTIONS.map((opt) => (
-        <CreateOptionCard key={opt.key} opt={opt} style={styles.card} iconWrapStyle={styles.iconWrap} titleStyle={styles.cardTitle} hintStyle={styles.cardHint} chevronColor={COLORS.textMuted} onPress={() => navigation.navigate(opt.route)} />
+        <CreateOptionCard key={opt.key} opt={opt} style={styles.card} iconWrapStyle={styles.iconWrap} titleStyle={styles.cardTitle} hintStyle={styles.cardHint} chevronColor={COLORS.textMuted} onPress={() => navigation.navigate(opt.route, opt.key === 'sounds' ? { browse: true } : undefined)} />
       ))}
 
       <TouchableOpacity style={styles.draftsLink} onPress={() => navigation.navigate('PerformanceDrafts')}>

@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { isOurStorageUrl, VideoRenderService } from './video-render.service';
 
 jest.mock('../supabase.util', () => ({ uploadBufferToSupabase: jest.fn() }));
@@ -27,6 +27,8 @@ describe('video rendering', () => {
     make('sound.mp4', [...picture, ...tone, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest']);
     make('silent.mp4', [...picture, '-c:v', 'libx264', '-pix_fmt', 'yuv420p']);
     make('song.mp3', ['-f', 'lavfi', '-i', 'sine=frequency=880:duration=10']);
+    make('photo.jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=720x1280', '-frames:v', '1']);
+    make('photo.png', ['-f', 'lavfi', '-i', 'testsrc2=size=900x600', '-frames:v', '1']);
     // Stands in for the download from storage.
     service.downloadToTemp = async (name: string) => {
       const copy = path.join(dir, `${made.length}-${name}`);
@@ -76,6 +78,28 @@ describe('video rendering', () => {
     // Four 2 s clips, less two half-second overlaps.
     expect(await seconds(out)).toBeGreaterThan(6.7);
     expect(await seconds(out)).toBeLessThan(7.3);
+  });
+
+  it.each(['photo.jpg', 'photo.png'])('turns a %s into footage and joins it to a video', async (name) => {
+    const photo = await service.renderClip(
+      { id: name, sourceUrl: name, sourceType: 'LIBRARY', mediaType: 'image', trimStartMs: 0, trimEndMs: 3000, speed: 1 },
+      made,
+    );
+    made.push(photo);
+    expect(await seconds(photo)).toBeGreaterThan(2.9);
+    expect((await service.probe(photo)).hasAudio).toBe(true);
+    const out = await service.combineClips([photo, await render('sound.mp4')], ['fade']);
+    made.push(out);
+    expect(await seconds(out)).toBeGreaterThan(4.3);
+  });
+
+  it('turns the original sound off under the music when its volume is zero', async () => {
+    const out = await service.composeAudio(await render('sound.mp4'), {
+      voiceEffect: null, filterPreset: null, musicUrl: null, musicOffsetMs: 0, musicVolume: 1, originalVolume: 0, tempFiles: made,
+    });
+    made.push(out);
+    const report = spawnSync(ffmpegPath, ['-i', out, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+    expect(Number(/max_volume: (-?[\d.]+) dB/.exec(report)![1])).toBeLessThan(-60);
   });
 
   it.each([

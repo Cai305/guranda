@@ -38,6 +38,11 @@ export class PerformancesController {
     return this.performances.getFeed(req.user.userId, cursor);
   }
 
+  @Get('by-song/:songId')
+  async bySong(@Request() req: any, @Param('songId') songId: string, @Query('cursor') cursor?: string) {
+    return this.performances.getFeed(req.user.userId, cursor, songId);
+  }
+
   @Get(':id')
   async get(@Request() req: any, @Param('id') id: string) {
     return this.performances.getOne(req.user.userId, id);

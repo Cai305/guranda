@@ -204,7 +204,27 @@ export default function StoryViewerScreen({ route, navigation }: any) {
     fetchApi(`/stories/${currentStory.id}/view`, { method: 'POST' }).catch(() => {});
   }, [currentStory?.id]);
 
+  // The viewer stays mounted under the sound page, so it pauses and resumes itself.
+  const leftForSound = useRef(false);
+  const resumeRef = useRef(() => {});
+  resumeRef.current = () => {
+    if (!leftForSound.current) return;
+    leftForSound.current = false;
+    startProgress();
+    try { musicPlayer.play(); } catch { /* no sound to resume */ }
+  };
+  useEffect(() => navigation.addListener('focus', () => resumeRef.current()), [navigation]);
+
   if (!currentStory) return null;
+
+  const songId: string | undefined = (currentStory as any).songId ?? undefined;
+  const openSound = () => {
+    if (!songId) return;
+    leftForSound.current = true;
+    animRef.current?.stop();
+    try { musicPlayer.pause(); } catch { /* already stopped */ }
+    navigation.navigate('Sound', { songId });
+  };
 
   const bgColors: [string, string] = currentStory.backgroundColor
     ? (JSON.parse(currentStory.backgroundColor) as [string, string])
@@ -289,6 +309,18 @@ export default function StoryViewerScreen({ route, navigation }: any) {
           <View style={{ flex: 1 }}>
             <Text style={styles.username}>{displayName}</Text>
             <Text style={styles.timeLeft}>{timeLeft()}</Text>
+            {currentStory.musicTitle ? (
+              <TouchableOpacity
+                onPress={openSound}
+                disabled={!songId}
+                hitSlop={8}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', maxWidth: '100%', marginTop: 2 }}
+              >
+                <Ionicons name="musical-notes" size={12} color="#fff" />
+                <Text style={[styles.timeLeft, { flexShrink: 1 }]} numberOfLines={1}>{currentStory.musicTitle}</Text>
+                {songId ? <Ionicons name="chevron-forward" size={12} color="#fff" /> : null}
+              </TouchableOpacity>
+            ) : null}
           </View>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <Ionicons name="close" size={26} color="#fff" />

@@ -164,11 +164,13 @@ export class PerformancesService {
     return this.shape(p, userId);
   }
 
-  async getFeed(viewerId: string | undefined, cursor?: string) {
+  /** Everything published, or with `songId`, only the videos using that sound. */
+  async getFeed(viewerId: string | undefined, cursor?: string, songId?: string) {
     const blocked = viewerId ? await this.blocksService.getBlockedEitherDirection(viewerId) : new Set<string>();
     const rows = await this.prisma.performance.findMany({
       where: {
         status: 'PUBLISHED',
+        ...(songId ? { songId } : {}),
         ...(cursor ? { publishedAt: { lt: new Date(cursor) } } : {}),
         ...(blocked.size > 0 ? { userId: { notIn: [...blocked] } } : {}),
       },

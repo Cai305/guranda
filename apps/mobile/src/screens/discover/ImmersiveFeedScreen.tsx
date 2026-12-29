@@ -1079,7 +1079,15 @@ function PerformanceFeedItem({ performance, isActive, navigation }: { performanc
         <Text style={styles.creatorName}>@{performance.user.username}</Text>
         {performance.caption ? <Text style={styles.caption} numberOfLines={2}>{performance.caption}</Text> : null}
         {performance.song ? (
-          <Text style={[styles.caption, { color: '#fff', opacity: 0.85 }]} numberOfLines={1}>♫ {performance.song.title} — {performance.song.artistName}</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Sound', { songId: performance.song!.id })}
+            hitSlop={8}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', maxWidth: '100%' }}
+            accessibilityLabel={`Sound: ${performance.song.title}. Opens the sound page`}
+          >
+            <Text style={[styles.caption, { color: '#fff', opacity: 0.85, flexShrink: 1 }]} numberOfLines={1}>♫ {performance.song.title} — {performance.song.artistName}</Text>
+            <Ionicons name="chevron-forward" size={14} color="#fff" />
+          </TouchableOpacity>
         ) : null}
       </View>
 

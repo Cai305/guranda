@@ -63,6 +63,7 @@ import VideoPlayerScreen from '../screens/discover/VideoPlayerScreen';
 import ImmersiveFeedScreen from '../screens/discover/ImmersiveFeedScreen';
 import VideoUploadScreen from '../screens/discover/VideoUploadScreen';
 import SongPickerScreen from '../screens/SongPickerScreen';
+import SoundScreen from '../screens/SoundScreen';
 import CreateLipSyncScreen from '../screens/CreateLipSyncScreen';
 import PerformanceRecordScreen from '../screens/PerformanceRecordScreen';
 import PerformanceOffsetEditScreen from '../screens/PerformanceOffsetEditScreen';
@@ -263,6 +264,7 @@ export default function RootNavigator() {
           <Stack.Screen name="ImmersiveFeed" component={ImmersiveFeedScreen} />
           <Stack.Screen name="VideoUpload" component={VideoUploadScreen} />
           <Stack.Screen name="SongPicker" component={SongPickerScreen} />
+          <Stack.Screen name="Sound" component={SoundScreen} />
           <Stack.Screen name="CreateLipSync" component={CreateLipSyncScreen} />
           <Stack.Screen name="PerformanceRecord" component={PerformanceRecordScreen} />
           <Stack.Screen name="PerformanceOffsetEdit" component={PerformanceOffsetEditScreen} />

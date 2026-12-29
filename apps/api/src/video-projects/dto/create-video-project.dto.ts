@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsIn,
   IsInt,
@@ -14,6 +15,7 @@ import { EditPlanClipDto } from './edit-plan.dto';
 
 export class CreateVideoProjectDto {
   @IsArray()
+  @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => EditPlanClipDto)
   clips: EditPlanClipDto[];
@@ -32,6 +34,12 @@ export class CreateVideoProjectDto {
   @Min(0)
   @Max(1)
   musicVolume?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  originalVolume?: number;
 
   @IsOptional()
   @IsIn(['chipmunk', 'deep', 'robot', 'echo'])

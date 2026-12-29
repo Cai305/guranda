@@ -67,6 +67,7 @@ model User {
   blocksReceived               Block[]                    @relation("blocksReceived")
   payshapProfile               PayShapProfile?
   songsUploaded                Song[]                     @relation("songsUploaded")
+  songSaves SongSave[] @relation("songSaves")
   performancesCreated          Performance[]              @relation("performancesCreated")
   performanceLikes             PerformanceLike[]
   performanceComments          PerformanceComment[]
@@ -2080,8 +2081,21 @@ model Song {
   performances   Performance[]
   videoProjects  VideoProject[]
   videoTemplates VideoTemplate[]
+  saves          SongSave[]
 
   @@index([source])
+}
+
+/// A sound someone kept to use later.
+model SongSave {
+  userId    String
+  user      User     @relation("songSaves", fields: [userId], references: [id], onDelete: Cascade)
+  songId    String
+  song      Song     @relation(fields: [songId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, songId])
+  @@index([userId, createdAt])
 }
 
 enum PerformanceMode {
@@ -2217,6 +2231,8 @@ model VideoProject {
   musicSong     Song?   @relation(fields: [musicSongId], references: [id])
   musicOffsetMs Int     @default(0)
   musicVolume   Float   @default(1.0)
+  /// How loud the clips' own sound is under the music.
+  originalVolume Float  @default(1.0)
 
   // null | "chipmunk" | "deep" | "robot" | "echo" — applied to the
   // captured/original audio track only, never to the mixed-in music.

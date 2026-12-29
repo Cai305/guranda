@@ -62,6 +62,7 @@ interface EditPlanClip {
   id: string;
   sourceUrl: string;
   sourceType: 'RECORDED' | 'LIBRARY';
+  mediaType?: 'video' | 'image';
   trimStartMs: number;
   trimEndMs?: number | null;
   speed: number;
@@ -71,6 +72,14 @@ interface EditPlanClip {
 }
 
 const TRANSITION_DURATION_SEC = 0.5;
+const MAX_PHOTO_SEC = 15;
+
+/** The kind of picture, from its first bytes: ffmpeg trusts the file name. */
+export function imageExtension(head: Buffer): 'jpg' | 'png' | 'webp' {
+  if (head.subarray(0, 4).toString('hex') === '89504e47') return 'png';
+  if (head.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  return 'jpg';
+}
 
 /**
  * ffmpeg's `atempo` filter only accepts a single instance in [0.5, 2.0] —
@@ -197,6 +206,7 @@ export class VideoRenderService implements OnModuleInit {
         musicUrl,
         musicOffsetMs: project.musicOffsetMs,
         musicVolume: project.musicVolume,
+        originalVolume: project.originalVolume,
         tempFiles,
       });
       tempFiles.push(composedPath);
@@ -266,7 +276,16 @@ export class VideoRenderService implements OnModuleInit {
 
   // ── Per-clip: trim + scale/crop to 1080x1920 + burn overlays + speed ────
   private async renderClip(clip: EditPlanClip, tempFiles: string[]): Promise<string> {
-    const sourcePath = await this.downloadToTemp(clip.sourceUrl, 'mp4');
+    const isPhoto = clip.mediaType === 'image';
+    let sourcePath = await this.downloadToTemp(clip.sourceUrl, isPhoto ? 'jpg' : 'mp4');
+    if (isPhoto) {
+      const ext = imageExtension((await fs.readFile(sourcePath)).subarray(0, 12));
+      if (ext !== 'jpg') {
+        const renamed = sourcePath.replace(/jpg$/, ext);
+        await fs.rename(sourcePath, renamed);
+        sourcePath = renamed;
+      }
+    }
     tempFiles.push(sourcePath);
 
     const overlays = clip.overlays ?? [];
@@ -277,10 +296,12 @@ export class VideoRenderService implements OnModuleInit {
       tempFiles.push(p);
     }
 
-    const probe = await this.probe(sourcePath);
-    const trimStartSec = clip.trimStartMs / 1000;
-    const trimEndSec = clip.trimEndMs != null ? clip.trimEndMs / 1000 : probe.duration ?? trimStartSec + 1;
-    const speed = Math.min(3, Math.max(0.3, clip.speed || 1));
+    // A photo is looped into footage of exactly the chosen length.
+    const photoSec = Math.min(MAX_PHOTO_SEC, Math.max(0.5, ((clip.trimEndMs ?? 3000) - clip.trimStartMs) / 1000));
+    const probe = isPhoto ? { duration: photoSec, hasAudio: false } : await this.probe(sourcePath);
+    const trimStartSec = isPhoto ? 0 : clip.trimStartMs / 1000;
+    const trimEndSec = isPhoto ? photoSec : clip.trimEndMs != null ? clip.trimEndMs / 1000 : probe.duration ?? trimStartSec + 1;
+    const speed = isPhoto ? 1 : Math.min(3, Math.max(0.3, clip.speed || 1));
 
     const filters: string[] = [];
     filters.push(
@@ -323,6 +344,7 @@ export class VideoRenderService implements OnModuleInit {
 
     await new Promise<void>((resolve, reject) => {
       const cmd = ffmpeg(sourcePath);
+      if (isPhoto) cmd.inputOptions(['-loop', '1', '-framerate', String(OUT_FPS), '-t', String(photoSec)]);
       overlayPaths.forEach((p) => cmd.input(p));
       cmd
         .complexFilter(filters.join(';'))
@@ -413,6 +435,7 @@ export class VideoRenderService implements OnModuleInit {
       musicUrl: string | null;
       musicOffsetMs: number;
       musicVolume: number;
+      originalVolume?: number;
       tempFiles: string[];
     },
   ): Promise<string> {
@@ -431,7 +454,8 @@ export class VideoRenderService implements OnModuleInit {
     const filters: string[] = [];
     filters.push(videoFilter ? `[0:v]${videoFilter}[vout]` : `[0:v]null[vout]`);
     // Echo and pitch changes can run a little short or long: hold to the picture.
-    filters.push(`[0:a]${voiceFilter ? `${voiceFilter},` : ''}apad,atrim=end=${durationSec},${OUT_AUDIO}[voice]`);
+    const own = Math.min(1, Math.max(0, opts.originalVolume ?? 1));
+    filters.push(`[0:a]${voiceFilter ? `${voiceFilter},` : ''}volume=${own},apad,atrim=end=${durationSec},${OUT_AUDIO}[voice]`);
 
     if (musicPath) {
       const offsetSec = Math.max(0, opts.musicOffsetMs / 1000);

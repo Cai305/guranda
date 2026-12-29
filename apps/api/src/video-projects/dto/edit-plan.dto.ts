@@ -57,6 +57,11 @@ export class EditPlanClipDto {
   @IsIn(['RECORDED', 'LIBRARY'])
   sourceType: 'RECORDED' | 'LIBRARY';
 
+  /** A photo is shown still for the trimmed length. Absent means video. */
+  @IsOptional()
+  @IsIn(['video', 'image'])
+  mediaType?: 'video' | 'image';
+
   @IsInt()
   @Min(0)
   trimStartMs: number;

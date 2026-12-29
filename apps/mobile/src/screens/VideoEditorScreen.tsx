@@ -25,8 +25,10 @@ import { Layer, LayerTransform, TextLayerData, StickerLayerData, makeLayer, make
 
 type Panel = 'none' | 'filter' | 'text' | 'music' | 'voice' | 'transition';
 
-const { width: SCREEN_W } = Dimensions.get('window');
-const CANVAS_W = Math.min(SCREEN_W - 32, 340);
+const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+// Sized by the screen's height as well, so the tools and their panels keep
+// room under the preview.
+const CANVAS_W = Math.min(SCREEN_W - 32, 340, SCREEN_H * 0.46 * (9 / 16));
 const CANVAS_H = CANVAS_W * (16 / 9);
 
 function AnimatedPanel({ children }: { children: React.ReactNode }) {
@@ -55,6 +57,9 @@ export default function VideoEditorScreen({ navigation, route }: any) {
   const templateId: string | undefined = route?.params?.templateId;
   const sourcePerformanceId: string | undefined = route?.params?.sourcePerformanceId;
   const compositionMode: 'DUET' | 'STITCH' | undefined = route?.params?.compositionMode;
+  // Set when the video was started from a sound.
+  const startSound: PickedSong | null = typeof route?.params?.sound === 'object' ? route.params.sound : null;
+  const allPhotos = initialClips.length > 0 && initialClips.every((c) => c.mediaType === 'image');
 
   const [clips, setClips] = useState<EditPlanClip[]>(initialClips);
   const clipsRef = useRef(clips);
@@ -66,9 +71,10 @@ export default function VideoEditorScreen({ navigation, route }: any) {
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>('none');
   const [filterPreset, setFilterPreset] = useState('original');
-  const [musicSong, setMusicSong] = useState<PickedSong | null>(null);
-  const [musicOffsetMs, setMusicOffsetMs] = useState(0);
-  const [musicVolume, setMusicVolume] = useState(0.5);
+  const [musicSong, setMusicSong] = useState<PickedSong | null>(startSound);
+  const [musicOffsetMs, setMusicOffsetMs] = useState<number>(route?.params?.soundStartMs ?? 0);
+  const [musicVolume, setMusicVolume] = useState<number>(route?.params?.musicVolume ?? (allPhotos ? 1 : 0.5));
+  const [originalVolume, setOriginalVolume] = useState<number>(route?.params?.originalVolume ?? 1);
   const [voiceEffect, setVoiceEffect] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -92,6 +98,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
   useEffect(() => {
     if (route?.params?.pickedSong) {
       setMusicSong(route.params.pickedSong);
+      setMusicOffsetMs(0);
       navigation.setParams({ pickedSong: undefined });
     }
   }, [route?.params?.pickedSong, navigation]);
@@ -158,6 +165,13 @@ export default function VideoEditorScreen({ navigation, route }: any) {
     if (clips.length <= 1) { Alert.alert('At least one clip is required'); return; }
     mutateClips((prev) => prev.filter((c) => c.id !== id));
     if (selectedClipId === id) setSelectedClipId(clips.find((c) => c.id !== id)?.id ?? '');
+  };
+
+  const removeMusic = () => {
+    setMusicSong(null);
+    setMusicOffsetMs(0);
+    // Without the song the clips' own sound is all there is.
+    setOriginalVolume(1);
   };
 
   const setSpeed = (speed: number) => clip && updateClip(clip.id, { speed });
@@ -242,6 +256,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
           id: c.id,
           sourceUrl: c.sourceUrl,
           sourceType: c.sourceType,
+          mediaType: c.mediaType,
           trimStartMs: c.trimStartMs,
           trimEndMs: c.trimEndMs,
           speed: c.speed,
@@ -255,6 +270,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
         musicSongId: musicSong?.id,
         musicOffsetMs,
         musicVolume,
+        originalVolume,
         voiceEffect: voiceEffect ?? undefined,
         filterPreset,
         templateId,
@@ -356,6 +372,8 @@ export default function VideoEditorScreen({ navigation, route }: any) {
           <EditorVideoCanvas
             key={clip.id}
             sourceUrl={clip.sourceUrl}
+            photo={clip.mediaType === 'image'}
+            originalVolume={originalVolume}
             width={CANVAS_W}
             height={CANVAS_H}
             filterMatrix={filterMatrix}
@@ -421,14 +439,16 @@ export default function VideoEditorScreen({ navigation, route }: any) {
           ) : null}
         </View>
 
-        <View style={{ marginHorizontal: 16, marginTop: 10 }}>
-          <View style={styles.sliderRow}>
-            <Text style={styles.sliderLabel}>{speedLabel}</Text>
-            <View style={{ flex: 1 }}>
-              <SimpleSlider value={clip.speed} min={MIN_SPEED} max={MAX_SPEED} onChange={setSpeed} />
+        {clip.mediaType !== 'image' ? (
+          <View style={{ marginHorizontal: 16, marginTop: 10 }}>
+            <View style={styles.sliderRow}>
+              <Text style={styles.sliderLabel}>{speedLabel}</Text>
+              <View style={{ flex: 1 }}>
+                <SimpleSlider value={clip.speed} min={MIN_SPEED} max={MAX_SPEED} onChange={setSpeed} />
+              </View>
             </View>
           </View>
-        </View>
+        ) : null}
 
         {stickerPickerOpen ? (
           <AnimatedPanel>
@@ -479,7 +499,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
                 <View style={styles.musicRow}>
                   <Ionicons name="musical-notes" size={16} color={COLORS.secondary} />
                   <Text style={styles.musicText} numberOfLines={1}>{musicSong.title} — {musicSong.artistName}</Text>
-                  <TouchableOpacity onPress={() => setMusicSong(null)}><Ionicons name="close-circle" size={20} color={COLORS.textMuted} /></TouchableOpacity>
+                  <TouchableOpacity onPress={removeMusic} accessibilityLabel="Remove song"><Ionicons name="close-circle" size={20} color={COLORS.textMuted} /></TouchableOpacity>
                 </View>
               ) : (
                 <TouchableOpacity style={styles.chip} onPress={() => navigation.navigate('SongPicker', { returnScreen: 'VideoEditor', returnParamKey: 'pickedSong' })}>
@@ -490,9 +510,22 @@ export default function VideoEditorScreen({ navigation, route }: any) {
               {musicSong ? (
                 <>
                   <Text style={[styles.panelLabel, { marginTop: 14 }]}>STARTS AT (into the song) — {(musicOffsetMs / 1000).toFixed(1)}s</Text>
-                  <SimpleSlider value={musicOffsetMs} min={0} max={Math.max(1000, (musicSong.durationSeconds - 1) * 1000)} onChange={setMusicOffsetMs} />
+                  <SimpleSlider
+                    value={musicOffsetMs}
+                    min={0}
+                    max={Math.max(1000, (musicSong.durationSeconds - 1) * 1000)}
+                    onChange={(v) => setMusicOffsetMs(Math.round(v))}
+                    // Play on release, so the part is chosen by ear.
+                    onChangeEnd={() => setPlaying(true)}
+                  />
                   <Text style={[styles.panelLabel, { marginTop: 14 }]}>MUSIC VOLUME — {Math.round(musicVolume * 100)}%</Text>
                   <SimpleSlider value={musicVolume} min={0} max={1} onChange={setMusicVolume} />
+                  {clips.some((c) => c.mediaType !== 'image') ? (
+                    <>
+                      <Text style={[styles.panelLabel, { marginTop: 14 }]}>YOUR VIDEO’S SOUND — {Math.round(originalVolume * 100)}%</Text>
+                      <SimpleSlider value={originalVolume} min={0} max={1} onChange={setOriginalVolume} />
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </View>
