@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, FlatList, Image,
-  KeyboardAvoidingView, Platform, ScrollView,
-} from 'react-native';
+  KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import ChatComposer from '../../components/chat/ChatComposer';
 import { LinearGradient } from 'expo-linear-gradient';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 // A MoonBase room: your avatar hangs out with everyone else in a starry
@@ -68,7 +68,7 @@ export default function MoonRoomScreen({ navigation, route }: any) {
         }
       } catch {}
 
-      sock = io(`${API_BASE_URL}/moonbase`);
+      sock = gameSocket('moonbase');
       socketRef.current = sock;
 
       sock.on('moon_joined', (data: { members: MoonMember[]; messages: MoonMessage[] }) => {

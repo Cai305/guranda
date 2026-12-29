@@ -4,16 +4,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { formatCurrency } from '../../utils/format';
 import {
   UpgradeStat, MAX_UPGRADE_LEVEL, costForLevel, accelFor, handlingFor,
-  engineNameFor, CAR_COLORS, DEFAULT_CAR_COLOR,
-} from '@mxit2/types';
+  engineNameFor, CAR_COLORS, DEFAULT_CAR_COLOR } from '@mxit2/types';
 import F1Car from '../../games/turboRacing/F1Car';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
@@ -50,7 +50,7 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
   useFocusEffect(useCallback(loadData, []));
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/turbo-racing`);
+    const sock = gameSocket('turbo-racing');
     setSocket(sock);
     sock.on('match_found', (data: { raceId: string }) => {
       setSearching(false);

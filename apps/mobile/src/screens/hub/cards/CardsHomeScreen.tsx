@@ -4,11 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import io from 'socket.io-client';
+import { gameSocket } from '../../../services/gameSocket';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../../utils/api';
+import { fetchApi } from '../../../utils/api';
 import SessionHeaderActions from '../../../components/SessionHeaderActions';
 
 type CardGameMode = 'FIVE_CARDS' | 'CASSINO';
@@ -26,8 +26,7 @@ export default function CardsHomeScreen({ navigation }: any) {
     root: { flex: 1, backgroundColor: COLORS.background },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     gameRow: { flexDirection: 'row', gap: SPACING.md, paddingHorizontal: SPACING.lg, marginBottom: SPACING.md },
     gameTile: { flex: 1, borderRadius: RADIUS.lg, overflow: 'hidden' },
     gameTileGrad: { paddingVertical: 24, alignItems: 'center', gap: 8 },
@@ -77,7 +76,7 @@ export default function CardsHomeScreen({ navigation }: any) {
   const createRoom = (mode: CardGameMode) => {
     if (!user) return;
     setCreating(mode);
-    const sock = io(`${API_BASE_URL}/cards`);
+    const sock = gameSocket('cards');
     sock.on('connect', () => {
       sock.emit('create_room', {
         hostId: user.userId,

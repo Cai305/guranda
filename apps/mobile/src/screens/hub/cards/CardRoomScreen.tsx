@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList, Share, KeyboardAvoidingView, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../../services/gameSocket';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { API_BASE_URL } from '../../../utils/api';
 import ChatComposer from '../../../components/chat/ChatComposer';
 
 interface ChatEntry {
@@ -31,7 +31,7 @@ export default function CardRoomScreen({ route, navigation }: any) {
 
   useEffect(() => {
     if (!user) return;
-    const sock = io(`${API_BASE_URL}/cards`);
+    const sock = gameSocket('cards');
     setSocket(sock);
 
     sock.on('connect', () => {

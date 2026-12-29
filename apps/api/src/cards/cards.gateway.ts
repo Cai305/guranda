@@ -5,7 +5,10 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
 import { Server, Socket } from 'socket.io';
 import { CardsService, CardGameMode } from './cards.service';
 import { PrismaService } from '../prisma.service';
@@ -18,7 +21,8 @@ const AI_STEP_DELAY_MS = 1200;
 const TURN_TIMEOUT_MS = 45_000;
 
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/cards' })
-export class CardsGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   // gameId -> userId -> socketId, for per-seat sanitized targeting.
@@ -41,6 +45,11 @@ export class CardsGateway implements OnGatewayDisconnect {
     private friends: FriendsService,
     private notifications: NotificationsService,
   ) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.cards.removeFromQueue(client.id);

@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 import { LudoService } from './ludo.service';
 import { LudoMode } from '@mxit2/types';
@@ -16,13 +20,19 @@ const AI_STEP_DELAY_MS = 700;
   cors: { origin: '*' },
   namespace: '/ludo',
 })
-export class LudoGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class LudoGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
   private aiRunning = new Set<string>();
 
-  constructor(private readonly ludoService: LudoService) {}
+  constructor(private readonly ludoService: LudoService, private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.ludoService.removeFromQueue(client.id);

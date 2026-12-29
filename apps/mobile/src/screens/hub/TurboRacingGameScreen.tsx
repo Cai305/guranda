@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, useWindowDimensions, ActivityIndicator, Pressable } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { generateTrack, TrackItem, TurboRacingSeatDto, CarUpgrades, DEFAULT_CAR_COLOR } from '@mxit2/types';
 import { newSimState, setLaneTarget, stepSim } from '../../games/turboRacing/sim';
 import TurboRacingTrack from '../../games/turboRacing/TurboRacingTrack';
@@ -27,8 +28,7 @@ export default function TurboRacingGameScreen({ navigation, route }: any) {
     root: { flex: 1, backgroundColor: '#0A0A12' },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     backBtn: {
       width: 40, height: 40, borderRadius: RADIUS.pill,
       backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,
@@ -116,7 +116,7 @@ export default function TurboRacingGameScreen({ navigation, route }: any) {
       if (up) setUpgrades(up);
     }).finally(() => setLoading(false));
 
-    const sock = io(`${API_BASE_URL}/turbo-racing`);
+    const sock = gameSocket('turbo-racing');
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('join_race', { raceId }));
     sock.on('race_updated', (race: any) => {

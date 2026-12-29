@@ -3,11 +3,11 @@ import { View, Text, TouchableOpacity, FlatList, TextInput, ActivityIndicator, A
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import io from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 
 export default function FriendsListScreen({ route, navigation }: any) {
   const { theme } = useTheme();
@@ -16,8 +16,7 @@ export default function FriendsListScreen({ route, navigation }: any) {
     root: { flex: 1, backgroundColor: COLORS.background },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     backBtn: { width: 36, height: 36, justifyContent: 'center', alignItems: 'center' },
     addRow: { flexDirection: 'row', gap: SPACING.sm, paddingHorizontal: SPACING.lg, marginBottom: SPACING.md },
     addInput: {
@@ -96,7 +95,7 @@ export default function FriendsListScreen({ route, navigation }: any) {
 
   const invite = (friendUserId: string) => {
     if (!pickForRoomId || !user) return;
-    const sock = io(`${API_BASE_URL}/cards`);
+    const sock = gameSocket('cards');
     const timeout = setTimeout(() => {
       sock.disconnect();
       Alert.alert('Error', "Couldn't reach the game — check your connection and try again.");

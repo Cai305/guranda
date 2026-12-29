@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 import { MurabarabaService } from './murabaraba.service';
 import type {
@@ -19,11 +23,17 @@ import type {
   cors: { origin: '*' },
   namespace: '/murabaraba',
 })
-export class MurabarabaGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class MurabarabaGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
-  constructor(private readonly murabarabaService: MurabarabaService) {}
+  constructor(private readonly murabarabaService: MurabarabaService, private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.murabarabaService.removeFromQueue(client.id);

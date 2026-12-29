@@ -3,11 +3,12 @@ import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { formatCurrency } from '../../utils/format';
 import type { PoolDifficulty } from '../../games/pool/ai';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
@@ -38,7 +39,7 @@ export default function PoolLobbyScreen({ navigation }: any) {
   }, []);
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/pool`);
+    const sock = gameSocket('pool');
     setSocket(sock);
     sock.on('match_found', (data: { gameId: string }) => {
       setSearching(false);
@@ -63,8 +64,7 @@ export default function PoolLobbyScreen({ navigation }: any) {
     root: { flex: 1, backgroundColor: '#0A1F12' },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     backBtn: {
       width: 40, height: 40, borderRadius: RADIUS.pill,
       backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,

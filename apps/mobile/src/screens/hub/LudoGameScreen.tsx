@@ -1,19 +1,19 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Animated, Image,
-  Modal, TextInput, FlatList, KeyboardAvoidingView, Platform,
-} from 'react-native';
+  Modal, TextInput, FlatList, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import {
   LudoGameDto, LUDO_MODES, LudoMode, SEAT_COLORS, getLegalMoves, getTeamOf,
 } from '@mxit2/types';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import LudoBoard from '../../components/LudoBoard';
 import { beep } from '../../utils/beep';
 import GiftButton from '../../components/gifts/GiftButton';
@@ -257,7 +257,7 @@ export default function LudoGameScreen({ route, navigation }: any) {
       .then((data: LudoGameDto) => { setGame(data); prevTokensRef.current = data.tokens; prevGameRef.current = data; })
       .catch(console.error);
 
-    const sock = io(`${API_BASE_URL}/ludo`);
+    const sock = gameSocket('ludo');
     setSocket(sock);
     sock.on('connect', () => sock.emit('join_game', { gameId }));
 

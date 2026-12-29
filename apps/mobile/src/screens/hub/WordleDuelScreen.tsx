@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { WordBattleGameDto, WordleStateDto, LetterState } from '@mxit2/types';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
@@ -21,8 +22,7 @@ const KEY_ROWS = [
 const STATE_COLOR: Record<LetterState, string> = {
   correct: '#16A34A',
   present: '#D97706',
-  absent: '#3F3F46',
-};
+  absent: '#3F3F46' };
 const STATE_RANK: Record<LetterState, number> = { absent: 0, present: 1, correct: 2 };
 
 export default function WordleDuelScreen({ navigation, route }: any) {
@@ -95,7 +95,7 @@ export default function WordleDuelScreen({ navigation, route }: any) {
       .then(g => g && setGame(g))
       .catch(() => {});
 
-    const sock = io(`${API_BASE_URL}/wordbattle`);
+    const sock = gameSocket('wordbattle');
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('join_game', { gameId, userId: user?.userId }));
     sock.on('game_updated', (g: WordBattleGameDto) => setGame(g));

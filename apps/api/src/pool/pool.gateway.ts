@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 import { PoolService } from './pool.service';
 
@@ -15,10 +19,16 @@ import { PoolService } from './pool.service';
 // replay the identical animation locally, and (2) persists+broadcasts the
 // authoritative result once the shooting client's simulation settles.
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/pool' })
-export class PoolGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class PoolGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
-  constructor(private readonly poolService: PoolService) {}
+  constructor(private readonly poolService: PoolService, private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.poolService.removeFromQueue(client.id);

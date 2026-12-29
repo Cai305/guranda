@@ -3,12 +3,13 @@ import { View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 // MoonBase 2.0 lobby — the legendary social world returns. Themed rooms
@@ -37,7 +38,7 @@ export default function MoonBaseScreen({ navigation }: any) {
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/moonbase`);
+    const sock = gameSocket('moonbase');
     socketRef.current = sock;
     sock.on('moon_rooms', (data: MoonRoom[]) => setRooms(data));
     sock.emit('moon_lobby');
@@ -66,8 +67,7 @@ export default function MoonBaseScreen({ navigation }: any) {
     root: { flex: 1, backgroundColor: '#0A0618' },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     backBtn: {
       width: 40, height: 40, borderRadius: RADIUS.pill,
       backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,

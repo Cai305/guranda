@@ -3,13 +3,13 @@ import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { Difficulty } from '../../games/murabaraba/ai';
 import { MURABARABA_MODES, MurabarabaMode } from '@mxit2/types';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL } from '../../utils/api';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 const DIFFICULTIES: { key: Difficulty; label: string; blurb: string }[] = [
@@ -39,7 +39,7 @@ export default function MurabarabaLobbyScreen({ navigation }: any) {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/murabaraba`);
+    const sock = gameSocket('murabaraba');
     setSocket(sock);
     sock.on('match_found', (data: { gameId: string }) => {
       setSearching(false);

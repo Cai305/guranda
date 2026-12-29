@@ -1,16 +1,10 @@
-import { Platform } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io, Socket } from 'socket.io-client';
 import type { ChessCategory, ChessGameDto } from '@mxit2/types';
 import { API_BASE_URL } from '../../utils/api';
 
-export async function getAuthToken(): Promise<string | null> {
-  if (Platform.OS === 'web') {
-    try { return localStorage.getItem('userToken'); } catch { return null; }
-  }
-  return SecureStore.getItemAsync('userToken');
-}
+export { getAuthToken } from '../../services/gameSocket';
+import { getAuthToken } from '../../services/gameSocket';
 
 /** A chess socket that proves who it is with the login token. */
 export async function connectChessSocket(): Promise<Socket> {

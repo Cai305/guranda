@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chess } from 'chess.js';
 import type { ChessMoveRecord } from '@mxit2/types';
 import Sheet from '../../components/Sheet';
+import { useAuth } from '../../context/AuthContext';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 import Board, { BoardMove } from '../../components/chess/Board';
 import BotAvatar from '../../components/chess/BotAvatar';
@@ -100,6 +101,8 @@ function BigButton({ label, onPress, kind = 'green', icon }: { label: string; on
 
 export default function ChessBotGameScreen({ route, navigation }: any) {
   const params = route.params ?? {};
+  const { user } = useAuth();
+  const myName = user?.displayName || user?.username || 'You';
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const sounds = useChessSounds();
@@ -380,7 +383,8 @@ export default function ChessBotGameScreen({ route, navigation }: any) {
   const barFor = (c: Color) => {
     const isBot = c === botColor;
     return {
-      name: isBot ? bot.name : 'You',
+      name: isBot ? bot.name : myName,
+      avatarUrl: isBot ? undefined : user?.avatarUrl ?? null,
       rating: isBot ? bot.rating : null,
       avatar: isBot ? <BotAvatar bot={bot} size={40} /> : undefined,
       badge: isBot && thinking && !over ? 'thinking…' : undefined,
@@ -475,8 +479,8 @@ export default function ChessBotGameScreen({ route, navigation }: any) {
     setShowResult(false);
     navigation.navigate('ChessAnalysis', {
       sans: moves.map((m) => m.san),
-      white: playerColor === 'w' ? 'You' : bot.name,
-      black: playerColor === 'b' ? 'You' : bot.name,
+      white: playerColor === 'w' ? myName : bot.name,
+      black: playerColor === 'b' ? myName : bot.name,
       orientation: playerColor,
     });
   };

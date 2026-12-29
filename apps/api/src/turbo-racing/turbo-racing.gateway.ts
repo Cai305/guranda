@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 import { TurboRacingService } from './turbo-racing.service';
 import type {
@@ -17,11 +21,17 @@ import type {
   cors: { origin: '*' },
   namespace: '/turbo-racing',
 })
-export class TurboRacingGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class TurboRacingGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
-  constructor(private readonly turboRacingService: TurboRacingService) {}
+  constructor(private readonly turboRacingService: TurboRacingService, private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.turboRacingService.removeFromQueue(client.id);

@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, useWindowDimensions,
-  PanResponder, Alert, ActivityIndicator, Animated,
-} from 'react-native';
+  PanResponder, Alert, ActivityIndicator, Animated } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
@@ -20,7 +20,7 @@ import {
   PoolState, PoolPlayer, newPoolState, applyShot, ballsLeft, onEight,
 } from '../../games/pool/rules';
 import { chooseShot, PoolDifficulty } from '../../games/pool/ai';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 
@@ -201,7 +201,7 @@ export default function PoolGameScreen({ navigation, route }: any) {
       })
       .finally(() => setOnlineLoading(false));
 
-    const sock = io(`${API_BASE_URL}/pool`);
+    const sock = gameSocket('pool');
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('join_game', { gameId }));
 
@@ -379,10 +379,11 @@ export default function PoolGameScreen({ navigation, route }: any) {
   const setPowerFromY = (y: number) =>
     setPower(Math.max(0.1, Math.min(1, 1 - y / powerBarHeight.current)));
 
+  const myName = user?.displayName || user?.username || 'You';
   const nameOf = (p: PoolPlayer) => {
-    if (mode === 'ai') return p === 0 ? 'You' : `AI (${difficulty})`;
+    if (mode === 'ai') return p === 0 ? myName : `AI (${difficulty})`;
     if (mode === 'online') {
-      if (p === mySeat) return 'You';
+      if (p === mySeat) return myName;
       const seat = seats.find(s => s.seatIndex === p);
       return seat?.displayName || 'Opponent';
     }

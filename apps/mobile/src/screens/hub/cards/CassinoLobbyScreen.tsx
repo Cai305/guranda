@@ -3,11 +3,11 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../../services/gameSocket';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { API_BASE_URL } from '../../../utils/api';
 import SessionHeaderActions from '../../../components/SessionHeaderActions';
 
 type Difficulty = 'easy' | 'medium' | 'hard';
@@ -27,7 +27,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
   const [searching, setSearching] = useState(false);
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/cards`);
+    const sock = gameSocket('cards');
     setSocket(sock);
     sock.on('game_created', (data: { gameId: string }) => {
       setStartingAI(false);

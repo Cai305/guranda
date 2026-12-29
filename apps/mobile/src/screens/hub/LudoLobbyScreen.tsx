@@ -5,12 +5,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { LUDO_MODES, LudoMode, SEAT_COLORS } from '@mxit2/types';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL } from '../../utils/api';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 const BG = '#1E0A38';
@@ -41,7 +41,7 @@ export default function LudoLobbyScreen({ navigation }: any) {
   const [aiTarget, setAiTarget] = useState<LudoMode | null>(null);
 
   useEffect(() => {
-    const sock = io(`${API_BASE_URL}/ludo`);
+    const sock = gameSocket('ludo');
     setSocket(sock);
 
     sock.on('game_created', (data: { gameId: string }) => {

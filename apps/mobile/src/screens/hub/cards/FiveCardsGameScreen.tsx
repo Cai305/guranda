@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../../services/gameSocket';
 import PlayingCard from '../../../components/cards/PlayingCard';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../../utils/api';
+import { fetchApi } from '../../../utils/api';
 import {
   Card,
   FiveCardsState,
@@ -15,8 +16,7 @@ import {
   drawFromDeck,
   takeDiscard,
   discard as discardFiveCards,
-  possibleWinningSubsets,
-} from '../../../games/cards/engine';
+  possibleWinningSubsets } from '../../../games/cards/engine';
 import { playFiveCardsAITurn } from '../../../games/cards/ai';
 
 const TURN_SECONDS = 45;
@@ -78,7 +78,7 @@ export default function FiveCardsGameScreen({ route, navigation }: any) {
   // ---- Online mode ----
   useEffect(() => {
     if (offline || !user) return;
-    const sock = io(`${API_BASE_URL}/cards`);
+    const sock = gameSocket('cards');
     setSocket(sock);
 
     sock.on('connect', () => {

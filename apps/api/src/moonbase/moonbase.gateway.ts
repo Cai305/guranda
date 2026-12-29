@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 
 // MoonBase 2.0 — the Guranda social world. Themed rooms with live presence,
@@ -77,7 +81,8 @@ const MAX_MESSAGES = 40;
 let msgCounter = 0;
 
 @WebSocketGateway({ namespace: 'moonbase', cors: { origin: '*' } })
-export class MoonbaseGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class MoonbaseGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
@@ -87,6 +92,12 @@ export class MoonbaseGateway implements OnGatewayDisconnect {
   private messages = new Map<string, MoonMessage[]>();
   // socketId -> roomId (for disconnect cleanup)
   private socketRoom = new Map<string, string>();
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
 
   private roomMembers(roomId: string): Map<string, MoonMember> {
     if (!this.rooms.has(roomId)) this.rooms.set(roomId, new Map());

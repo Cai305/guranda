@@ -3,18 +3,18 @@ import { View, Text, TouchableOpacity, useWindowDimensions, ActivityIndicator } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import MurabarabaBoard, { P1_COLOR, P2_COLOR } from '../../games/murabaraba/MurabarabaBoard';
 import {
   GameState, Player,
-  newGame, applyAction, movesFrom, shootablePoints, phaseOf, cowsOnBoard, TOTAL_COWS,
-} from '../../games/murabaraba/engine';
+  newGame, applyAction, movesFrom, shootablePoints, phaseOf, cowsOnBoard, TOTAL_COWS } from '../../games/murabaraba/engine';
 import { bestAction, Difficulty } from '../../games/murabaraba/ai';
 import { MurabarabaSeatDto } from '@mxit2/types';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 type Mode = 'ai' | 'local' | 'online';
@@ -56,7 +56,7 @@ export default function MurabarabaGameScreen({ navigation, route }: any) {
       })
       .finally(() => setOnlineLoading(false));
 
-    const sock = io(`${API_BASE_URL}/murabaraba`);
+    const sock = gameSocket('murabaraba');
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('join_game', { gameId }));
     sock.on('game_updated', (game: any) => {
@@ -145,12 +145,13 @@ export default function MurabarabaGameScreen({ navigation, route }: any) {
     setSelected(null);
   };
 
+  const myName = user?.displayName || user?.username || 'You';
   const nameOf = (p: Player) => {
-    if (mode === 'ai') return p === 0 ? 'You' : `AI (${difficulty})`;
+    if (mode === 'ai') return p === 0 ? myName : `AI (${difficulty})`;
     if (mode === 'online') {
       const sideSeats = seats.filter(s => s.side === p);
       if (sideSeats.length === 0) return p === 0 ? 'Side A' : 'Side B';
-      return sideSeats.map(s => (s.userId === user?.userId ? 'You' : (s.displayName || 'Player'))).join(' & ');
+      return sideSeats.map(s => (s.userId === user?.userId ? myName : (s.displayName || 'Player'))).join(' & ');
     }
     return p === 0 ? 'Player 1' : 'Player 2';
   };

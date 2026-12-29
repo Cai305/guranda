@@ -250,7 +250,7 @@ export default function ChessGameScreen({ route, navigation }: any) {
     const mine = c === myColor;
     const turnHere = !over && game.turn === c;
     return {
-      name: mine ? 'You' : p?.displayName || (c === 'w' ? 'White' : 'Black'),
+      name: p?.displayName || (mine ? 'You' : c === 'w' ? 'White' : 'Black'),
       rating: ratingOf(c),
       provisional: false,
       avatarUrl: p?.avatarUrl ?? null,

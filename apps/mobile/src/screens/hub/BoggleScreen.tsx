@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import io, { Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { gameSocket } from '../../services/gameSocket';
 import { WordBattleGameDto, BoggleStateDto } from '@mxit2/types';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
-import { API_BASE_URL, fetchApi } from '../../utils/api';
+import { fetchApi } from '../../utils/api';
 import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
@@ -35,8 +36,7 @@ export default function BoggleScreen({ navigation, route }: any) {
     root: { flex: 1, backgroundColor: COLORS.background },
     header: {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
-    },
+      paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md },
     backBtn: {
       width: 40, height: 40, borderRadius: RADIUS.pill,
       backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,
@@ -117,7 +117,7 @@ export default function BoggleScreen({ navigation, route }: any) {
       .then(g => g && setGame(g))
       .catch(() => {});
 
-    const sock = io(`${API_BASE_URL}/wordbattle`);
+    const sock = gameSocket('wordbattle');
     socketRef.current = sock;
     sock.on('connect', () => sock.emit('join_game', { gameId, userId: user?.userId }));
     sock.on('game_updated', (g: WordBattleGameDto) => setGame(g));

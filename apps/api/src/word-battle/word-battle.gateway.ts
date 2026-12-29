@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
+import { PrismaService } from '../prisma.service';
 import { Server, Socket } from 'socket.io';
 import { WordBattleService } from './word-battle.service';
 import { WordBattleMode, WordBattleDifficulty } from '@mxit2/types';
@@ -14,7 +18,8 @@ import * as boggleRules from './rules/boggle';
 const AI_STEP_DELAY_MS = 1400;
 
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/wordbattle' })
-export class WordBattleGateway implements OnGatewayDisconnect {
+@UseGuards(GameSocketGuard)
+export class WordBattleGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   // gameId -> userId -> socketId, so Scrabble can send each seat its own
@@ -23,7 +28,12 @@ export class WordBattleGateway implements OnGatewayDisconnect {
   private aiRunning = new Set<string>();
   private boggleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  constructor(private readonly wordBattleService: WordBattleService) {}
+  constructor(private readonly wordBattleService: WordBattleService, private readonly prisma: PrismaService) {}
+
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
+
 
   handleDisconnect(client: Socket) {
     this.wordBattleService.removeFromQueue(client.id);
