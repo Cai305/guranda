@@ -5,7 +5,11 @@ import {
   MessageBody,
   ConnectedSocket,
   OnGatewayDisconnect,
+  OnGatewayInit,
 } from '@nestjs/websockets';
+import { UseGuards } from '@nestjs/common';
+import { attachGameSocketAuth } from '../common/game-socket-auth';
+import { ChatSocketGuard } from './chat-socket.guard';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma.service';
 import { ChatService } from './chat.service';
@@ -57,7 +61,8 @@ interface PendingGroupCall {
     origin: '*',
   },
 })
-export class ChatGateway implements OnGatewayDisconnect {
+@UseGuards(ChatSocketGuard)
+export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
@@ -79,6 +84,11 @@ export class ChatGateway implements OnGatewayDisconnect {
     private notifications: NotificationsService,
     private blocks: BlocksService,
   ) {}
+
+  // No valid login token, no connection.
+  afterInit(server: Server) {
+    attachGameSocketAuth(server, this.prisma);
+  }
 
   handleDisconnect(client: Socket) {
     const user = this.connectedUsers.get(client.id);
@@ -249,11 +259,17 @@ export class ChatGateway implements OnGatewayDisconnect {
   }
 
   @SubscribeMessage('join_room')
-  handleJoinRoom(
-    @MessageBody() data: { chatId: string },
+  async handleJoinRoom(
+    @MessageBody() data: { chatId: string; userId: string },
     @ConnectedSocket() client: Socket,
   ) {
-    client.join(data.chatId);
+    // Joining a room means receiving its messages live, so check access first.
+    try {
+      await this.chatService.assertCanRead(data.chatId, data.userId);
+      client.join(data.chatId);
+    } catch {
+      client.emit('message_error', { chatId: data.chatId, message: 'You do not have access to this chat' });
+    }
   }
 
   // Ephemeral, no persistence — same "just relay it" shape as call_reaction.

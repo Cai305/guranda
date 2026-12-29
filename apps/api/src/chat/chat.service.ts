@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { UsersService } from '../users/users.service';
@@ -383,14 +384,20 @@ export class ChatService {
     throw new ForbiddenException('You do not have access to this chat');
   }
 
-  async getMessages(chatId: string, callerId: string) {
+  /** Throws unless this user may see the chat: community member, chat member or delegate. */
+  async assertCanRead(chatId: string, callerId: string) {
     await this.assertCanAccessChannel(chatId, callerId);
     // DIRECT/GROUP chats have no community gate above — resolveSender is
     // what actually enforces membership-or-delegate access for them.
     const chat = await this.prisma.chat.findUnique({ where: { id: chatId } });
-    if (chat && (chat.type === 'DIRECT' || chat.type === 'GROUP')) {
+    if (!chat) throw new NotFoundException('Chat not found');
+    if (chat.type === 'DIRECT' || chat.type === 'GROUP') {
       await this.resolveSender(chatId, callerId, 'read');
     }
+  }
+
+  async getMessages(chatId: string, callerId: string) {
+    await this.assertCanRead(chatId, callerId);
     // Update lastReadAt when user opens the chat — a real member's own
     // ChatMember row, or a delegate's own ChatShare row (their read
     // position is tracked separately from the owner's).

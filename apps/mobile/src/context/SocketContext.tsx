@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { io, Socket } from 'socket.io-client';
+import { getAuthToken } from '../services/gameSocket';
 import { createAudioPlayer, AudioPlayer } from 'expo-audio';
 import { useAuth } from './AuthContext';
 import { API_BASE_URL } from '../utils/api';
@@ -57,7 +58,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user) return;
 
-    const newSocket = io(API_BASE_URL, { transports: ['websocket'] });
+    // The server takes who we are from the login token, not from our messages.
+    const newSocket = io(API_BASE_URL, {
+      transports: ['websocket'],
+      auth: (cb) => { getAuthToken().then((token) => cb(token ? { token } : {})).catch(() => cb({})); },
+    });
     setSocket(newSocket);
 
     newSocket.on('connect', () => {
