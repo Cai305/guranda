@@ -114,8 +114,8 @@ export class ChatAiToolsProvider implements OnModuleInit {
 
   private async directChat(userId: string, targetUserId: string) {
     const chat = await this.chat.createDirectChat(userId, targetUserId);
-    this.gateway.joinUserSockets(userId, chat.id);
-    this.gateway.joinUserSockets(targetUserId, chat.id);
+    await this.gateway.joinUserSockets(userId, chat.id);
+    await this.gateway.joinUserSockets(targetUserId, chat.id);
     return chat;
   }
 }

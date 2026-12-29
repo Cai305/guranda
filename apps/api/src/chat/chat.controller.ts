@@ -6,11 +6,13 @@ import {
   Body,
   Param,
   Query,
+  Headers,
   Request,
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
+import { ChatPrivacyService } from './chat-privacy.service';
 import { ChatGateway } from './chat.gateway';
 import { JwtAuthGuard } from '../auth/auth.guard';
 
@@ -20,6 +22,7 @@ export class ChatController {
   constructor(
     private readonly chatService: ChatService,
     private readonly chatGateway: ChatGateway,
+    private readonly privacy: ChatPrivacyService,
   ) {}
 
   @Get()
@@ -37,8 +40,13 @@ export class ChatController {
   }
 
   @Get(':id/messages')
-  async getChatMessages(@Param('id') chatId: string, @Request() req: any) {
+  async getChatMessages(
+    @Param('id') chatId: string,
+    @Request() req: any,
+    @Headers('x-chat-unlock') unlock?: string,
+  ) {
     const userId = req.user.userId;
+    await this.privacy.assertUnlocked(userId, chatId, unlock);
     const messages = await this.chatService.getMessages(chatId, userId);
     // Fire-and-forget — lets the OTHER participant's open thread flip their
     // sent messages to "seen" live, instead of only on that thread's next
@@ -57,12 +65,19 @@ export class ChatController {
     @Param('id') chatId: string,
     @Request() req: any,
     @Query('q') q: string,
+    @Headers('x-chat-unlock') unlock?: string,
   ) {
+    await this.privacy.assertUnlocked(req.user.userId, chatId, unlock);
     return this.chatService.searchMessages(chatId, req.user.userId, q || '');
   }
 
   @Get(':id/pinned')
-  async getPinnedMessages(@Param('id') chatId: string, @Request() req: any) {
+  async getPinnedMessages(
+    @Param('id') chatId: string,
+    @Request() req: any,
+    @Headers('x-chat-unlock') unlock?: string,
+  ) {
+    await this.privacy.assertUnlocked(req.user.userId, chatId, unlock);
     return this.chatService.getPinnedMessages(chatId, req.user.userId);
   }
 
@@ -125,8 +140,8 @@ export class ChatController {
     // Both sides need to be in the room immediately, not just whoever opens
     // ChatRoom first — otherwise the other party misses realtime delivery
     // for this chat until their next reconnect.
-    this.chatGateway.joinUserSockets(userId, chat.id);
-    this.chatGateway.joinUserSockets(targetUserId, chat.id);
+    await this.chatGateway.joinUserSockets(userId, chat.id);
+    await this.chatGateway.joinUserSockets(targetUserId, chat.id);
     return chat;
   }
 
@@ -142,7 +157,7 @@ export class ChatController {
       body.memberUserIds || [],
     );
     for (const member of chat.members)
-      this.chatGateway.joinUserSockets(member.userId, chat.id);
+      await this.chatGateway.joinUserSockets(member.userId, chat.id);
     return chat;
   }
 
@@ -163,8 +178,11 @@ export class ChatController {
       canUpdateMessages?: boolean;
       canDeleteMessages?: boolean;
     },
+    @Headers('x-chat-unlock') unlock?: string,
   ) {
     const ownerId = req.user.userId;
+    // Sharing hands the conversation to another account.
+    await this.privacy.assertUnlocked(ownerId, chatId, unlock);
     if (!body?.delegateId) throw new BadRequestException('Missing delegateId');
     const share = await this.chatService.shareChat(ownerId, chatId, body.delegateId, {
       canRead: body.canRead,
@@ -174,7 +192,7 @@ export class ChatController {
     });
     // The delegate needs to be in this chat's room immediately, not just on
     // their next reconnect — same reasoning as createDirectChat above.
-    this.chatGateway.joinUserSockets(body.delegateId, chatId);
+    await this.chatGateway.joinUserSockets(body.delegateId, chatId);
     return share;
   }
 

@@ -366,8 +366,8 @@ export class WalletsService {
     // as chat.controller.ts's createDirectChat endpoint — otherwise whichever
     // side doesn't already have this chat open misses realtime delivery of
     // the card below until their next reconnect.
-    this.chatGateway.joinUserSockets(senderUserId, chat.id);
-    this.chatGateway.joinUserSockets(recipientUserId, chat.id);
+    await this.chatGateway.joinUserSockets(senderUserId, chat.id);
+    await this.chatGateway.joinUserSockets(recipientUserId, chat.id);
 
     const content = JSON.stringify({
       [MONEY_CARD_TAG]: true,

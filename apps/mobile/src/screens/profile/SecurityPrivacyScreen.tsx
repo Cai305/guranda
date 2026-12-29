@@ -359,6 +359,17 @@ export default function SecurityPrivacyScreen({ navigation }: any) {
         {/* Privacy Section */}
         <Text style={styles.sectionTitle}>Privacy Settings</Text>
         <View style={styles.card}>
+          <TouchableOpacity
+            style={styles.clickableRow}
+            onPress={() => navigation.navigate('Main', { screen: 'Chat', params: { screen: 'PrivateChats', initial: false } })}
+          >
+            <View style={styles.infoCol}>
+              <Text style={styles.rowLabel}>Locked & hidden chats</Text>
+              <Text style={styles.rowDesc}>Open them with your chat PIN, or change it</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+          </TouchableOpacity>
+          <View style={styles.divider} />
           <View style={styles.row}>
             <View style={styles.infoCol}>
               <Text style={styles.rowLabel}>Read Receipts</Text>

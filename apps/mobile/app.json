@@ -36,6 +36,10 @@
     },
     "plugins": [
       "expo-secure-store",
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "Guranda uses Face ID to unlock your locked chats and confirm it is you." }
+      ],
       "expo-audio",
       "expo-video",
       [

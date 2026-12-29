@@ -15,7 +15,7 @@ async function bootstrap() {
     // Required by browser requests routed through an ngrok free tunnel.
     // Without this, CORS preflight rejects the frontend's
     // `ngrok-skip-browser-warning` header before a login request reaches API.
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-user-id', 'ngrok-skip-browser-warning'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-user-id', 'x-chat-unlock', 'ngrok-skip-browser-warning'],
   });
   await app.listen(process.env.PORT ?? 3001, '0.0.0.0');
 }

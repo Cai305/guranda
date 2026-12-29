@@ -55,7 +55,8 @@ export class ChatAiService {
     this.busy.add(chatId);
     try {
       const [transcript, agent] = await Promise.all([
-        this.chat.getTranscript(chatId, userId, 20),
+        // Asked from inside the chat, so a locked one is already open to them.
+        this.chat.getTranscript(chatId, userId, 20, true),
         this.prisma.aiAgent.findUnique({ where: { userId } }),
       ]);
       const perms = (agent?.permissions ?? {}) as Record<string, boolean>;

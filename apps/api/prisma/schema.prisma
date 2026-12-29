@@ -63,6 +63,8 @@ model User {
   chatMemberships              ChatMember[]
   chatSharesOwned              ChatShare[]                @relation("chatShareOwner")
   chatSharesAsDelegate         ChatShare[]                @relation("chatShareDelegate")
+  chatPrivacy                  ChatPrivacy[]
+  chatPin                      ChatPin?
   blocksMade                   Block[]                    @relation("blocksMade")
   blocksReceived               Block[]                    @relation("blocksReceived")
   payshapProfile               PayShapProfile?
@@ -499,6 +501,30 @@ model Chat {
   messages      Message[]
   shares        ChatShare[]
   calls         Call[]
+  privacy       ChatPrivacy[]
+}
+
+// One person's choice to lock or hide one chat. Nothing changes for the other
+// members. Both modes need the ChatPin to read; see chat-privacy.service.ts.
+model ChatPrivacy {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId    String
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  mode      String // LOCKED, HIDDEN
+  createdAt DateTime @default(now())
+
+  @@id([userId, chatId])
+}
+
+model ChatPin {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pinHash        String
+  // Raised on every change, which ends unlocks made with the old PIN.
+  version        Int       @default(1)
+  failedAttempts Int       @default(0)
+  blockedUntil   DateTime?
 }
 
 // A DIRECT chat the owner has explicitly opted to share with a relationship

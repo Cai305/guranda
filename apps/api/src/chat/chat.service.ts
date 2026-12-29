@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { UsersService } from '../users/users.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { messageText } from './message-text';
+import { ChatPrivacyService } from './chat-privacy.service';
 import { AchievementsService } from '../achievements/achievements.service';
 
 @Injectable()
@@ -17,6 +18,7 @@ export class ChatService {
     private usersService: UsersService,
     private blocks: BlocksService,
     private achievements: AchievementsService,
+    private privacy: ChatPrivacyService,
   ) {}
 
   // ── Chat wallpaper ─────────────────────────────────────────────────────
@@ -90,6 +92,20 @@ export class ChatService {
   }
 
   async getUserChats(userId: string) {
+    const [chats, modes] = await Promise.all([this.allChats(userId), this.privacy.modes(userId)]);
+    return chats.filter((c) => !modes.has(c.id));
+  }
+
+  /** Locked and hidden chats. Callers must have checked the unlock token. */
+  async getProtectedChats(userId: string) {
+    const [chats, modes] = await Promise.all([this.allChats(userId), this.privacy.modes(userId)]);
+    return {
+      locked: chats.filter((c) => modes.get(c.id) === 'LOCKED'),
+      hidden: chats.filter((c) => modes.get(c.id) === 'HIDDEN'),
+    };
+  }
+
+  private async allChats(userId: string) {
     const memberships = await this.prisma.chatMember.findMany({
       where: { userId },
       include: {
@@ -421,9 +437,15 @@ export class ChatService {
     );
   }
 
-  /** The latest messages as text. Does not mark them read: the user hasn't opened the chat. */
-  async getTranscript(chatId: string, userId: string, limit = 30) {
+  /**
+   * The latest messages as text. Does not mark them read: the user hasn't opened the chat.
+   * A locked or hidden chat is refused unless the request came from inside it.
+   */
+  async getTranscript(chatId: string, userId: string, limit = 30, fromInsideChat = false) {
     await this.assertCanRead(chatId, userId);
+    if (!fromInsideChat && (await this.privacy.modeOf(userId, chatId))) {
+      throw new ForbiddenException('The user has locked this chat, so it cannot be read.');
+    }
     const messages = await this.prisma.message.findMany({
       where: { chatId, deletedAt: null },
       orderBy: { createdAt: 'desc' },

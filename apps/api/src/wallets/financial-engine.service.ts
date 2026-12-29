@@ -152,8 +152,8 @@ export class FinancialEngineService {
     memo: string | undefined,
   ): Promise<void> {
     const chat = await this.chatService.createDirectChat(requesterId, payerId);
-    this.chatGateway.joinUserSockets(requesterId, chat.id);
-    this.chatGateway.joinUserSockets(payerId, chat.id);
+    await this.chatGateway.joinUserSockets(requesterId, chat.id);
+    await this.chatGateway.joinUserSockets(payerId, chat.id);
 
     const content = JSON.stringify({
       [PAYMENT_REQUEST_CARD_TAG]: true,

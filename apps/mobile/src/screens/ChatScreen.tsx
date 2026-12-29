@@ -41,6 +41,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import ChatWallpaperPicker from '../components/chat/ChatWallpaperPicker';
 import { findPreset, isPresetId } from '../config/chatWallpapers';
 import { searchContacts } from '../utils/deviceToolFulfillment';
+import { markProtected, protectedHeaders, unlockToken, useChatPrivacy } from '../utils/chatLock';
 
 const isVideoUrl = (url: string) => /\.(mp4|mov|webm|m3u8)(\?|$)/i.test(url);
 const isAudioUrl = (url: string) => /\.(m4a|mp3|wav|aac|3gp|ogg|caf)(\?|$)/i.test(url);
@@ -100,11 +101,15 @@ const mediaBubbleStyles = StyleSheet.create({
   },
 });
 
-export default function ChatScreen({ route, navigation }: any) {
+export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const { theme } = useTheme();
   const { COLORS } = theme;
   const { user } = useAuth();
   const { roomId = 'global-room', roomName = 'Global Lounge', roomType = 'Public', targetUserId, avatarUrl, sharedByUserId } = route?.params || {};
+  const { protectedIds } = useChatPrivacy();
+  const isProtected = protectedIds.includes(roomId);
+  // A protected chat needs the unlock, and its messages are never cached.
+  const privacyRequest = () => (isProtected ? { headers: protectedHeaders() } : {});
 
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(true);
@@ -201,8 +206,13 @@ export default function ChatScreen({ route, navigation }: any) {
   useEffect(() => {
     // 1. Fetch historical messages
     setMessagesLoading(true);
-    fetchApi(`/chats/${roomId}/messages`)
-      .then(res => res.json())
+    fetchApi(`/chats/${roomId}/messages`, privacyRequest())
+      .then(async res => {
+        const data = await res.json();
+        // Locked from another device, or the unlock ran out: ask for the PIN.
+        if (res.status === 403 && data?.code === 'CHAT_LOCKED') await markProtected(roomId);
+        return data;
+      })
       .then(data => {
         if (Array.isArray(data)) setMessages(data);
       })
@@ -211,7 +221,10 @@ export default function ChatScreen({ route, navigation }: any) {
 
     if (!socket) return;
 
-    socket.emit('join_room', { chatId: roomId });
+    const joinRoom = () => socket.emit('join_room', { chatId: roomId, unlockToken: unlockToken() ?? undefined });
+    joinRoom();
+    // A locked chat is not rejoined by the server after a reconnect.
+    socket.on('connect', joinRoom);
 
     const messageHandler = (msg: ChatMessageDto) => {
       // The socket connection is shared app-wide and this client stays
@@ -267,7 +280,7 @@ export default function ChatScreen({ route, navigation }: any) {
     // just as correct as hand-merging the pinned list in place.
     const pinChangeHandler = (data: { chatId: string }) => {
       if (data.chatId !== roomId) return;
-      fetchApi(`/chats/${roomId}/pinned`).then(r => (r.ok ? r.json() : [])).then(setPinnedMessages).catch(() => {});
+      fetchApi(`/chats/${roomId}/pinned`, privacyRequest()).then(r => (r.ok ? r.json() : [])).then(setPinnedMessages).catch(() => {});
     };
 
     socket.on('new_message', messageHandler);
@@ -285,6 +298,7 @@ export default function ChatScreen({ route, navigation }: any) {
     socket.on('message_unpinned', pinChangeHandler);
 
     return () => {
+      socket.off('connect', joinRoom);
       socket.off('new_message', messageHandler);
       socket.off('message_updated', updateHandler);
       socket.off('message_deleted', deleteHandler);
@@ -301,7 +315,7 @@ export default function ChatScreen({ route, navigation }: any) {
   // Initial paint — live updates for both come from the socket handlers
   // above; this just seeds the state a freshly opened thread has none of yet.
   useEffect(() => {
-    fetchApi(`/chats/${roomId}/pinned`)
+    fetchApi(`/chats/${roomId}/pinned`, privacyRequest())
       .then(r => (r.ok ? r.json() : []))
       .then(setPinnedMessages)
       .catch(() => {});
@@ -872,6 +886,15 @@ export default function ChatScreen({ route, navigation }: any) {
       renderIcon: () => <Ionicons name="search-outline" size={30} color={COLORS.textMuted} />,
       onPress: () => { setShowActionsTray(false); setShowSearchModal(true); },
     },
+    // Lock or hide is a choice about your own chats: channels have neither.
+    ...(['DIRECT', 'GROUP'].includes(String(roomType).toUpperCase())
+      ? [{
+          key: 'privacy',
+          label: 'Lock / Hide',
+          renderIcon: () => <Ionicons name="lock-closed-outline" size={30} color="#8B5CF6" />,
+          onPress: () => { setShowActionsTray(false); onPrivacy?.(); },
+        }]
+      : []),
     {
       key: 'mute',
       label: isMuted ? 'Unmute' : 'Mute',
@@ -927,7 +950,7 @@ export default function ChatScreen({ route, navigation }: any) {
       return;
     }
     setSearching(true);
-    fetchApi(`/chats/${roomId}/messages/search?q=${encodeURIComponent(text.trim())}`)
+    fetchApi(`/chats/${roomId}/messages/search?q=${encodeURIComponent(text.trim())}`, privacyRequest())
       .then(r => (r.ok ? r.json() : []))
       .then(setSearchResults)
       .catch(() => setSearchResults([]))
@@ -1015,7 +1038,7 @@ export default function ChatScreen({ route, navigation }: any) {
     try {
       const res = await fetchApi(`/chats/${roomId}/share`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...privacyRequest().headers },
         body: JSON.stringify({ delegateId: relationshipPartner.id, ...sharePermissions }),
       });
       if (!res.ok) throw new Error('Failed to share');

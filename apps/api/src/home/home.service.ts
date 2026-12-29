@@ -62,7 +62,8 @@ export class HomeService {
       }).catch(() => [] as any[]), // unlockedAt may not exist on every deployment's snapshot — degrade gracefully, never crash the briefing
       this.opportunities.getFeed(userId).catch(() => [] as any[]),
       this.prisma.chatMember.findMany({
-        where: { userId },
+        // Locked and hidden chats are left out of the count.
+        where: { userId, chat: { privacy: { none: { userId } } } },
         select: { chatId: true, lastReadAt: true },
         take: 50,
       }),

@@ -14,6 +14,7 @@ import { CHAT_AI_NAME, ChatAiService } from './chat-ai.service';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma.service';
 import { ChatService } from './chat.service';
+import { ChatPrivacyService } from './chat-privacy.service';
 import { CallService } from '../calls/call.service';
 import { sendCategorizedPush } from '../common/push';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -85,6 +86,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     private notifications: NotificationsService,
     private blocks: BlocksService,
     private chatAi: ChatAiService,
+    private privacy: ChatPrivacyService,
   ) {}
 
   // No valid login token, no connection.
@@ -154,10 +156,19 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
   // broadcast for it until they reconnect, so their chat-list envelope never
   // goes gold in realtime. Called by ChatController right after a chat is
   // created, for every member who's currently connected.
-  joinUserSockets(userId: string, chatId: string) {
+  async joinUserSockets(userId: string, chatId: string) {
+    // A locked or hidden chat is only delivered while it is open and unlocked.
+    if (await this.privacy.modeOf(userId, chatId)) return;
     for (const [socketId, info] of this.connectedUsers.entries()) {
       if (info.userId === userId)
         this.server.sockets.sockets.get(socketId)?.join(chatId);
+    }
+  }
+
+  leaveUserSockets(userId: string, chatId: string) {
+    for (const [socketId, info] of this.connectedUsers.entries()) {
+      if (info.userId === userId)
+        this.server.sockets.sockets.get(socketId)?.leave(chatId);
     }
   }
 
@@ -236,7 +247,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     // chat a relationship partner has shared with them as a delegate — a
     // delegate has no ChatMember row, so without this their socket would
     // never join that chat's room and they'd miss realtime delivery.
-    const [memberships, delegatedShares] = await Promise.all([
+    const [memberships, delegatedShares, protectedChats] = await Promise.all([
       this.prisma.chatMember.findMany({
         where: { userId: data.userId },
         select: { chatId: true },
@@ -245,12 +256,10 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         where: { delegateId: data.userId },
         select: { chatId: true },
       }),
+      this.privacy.modes(data.userId),
     ]);
-    for (const mem of memberships) {
-      client.join(mem.chatId);
-    }
-    for (const share of delegatedShares) {
-      client.join(share.chatId);
+    for (const { chatId } of [...memberships, ...delegatedShares]) {
+      if (!protectedChats.has(chatId)) client.join(chatId);
     }
   }
 
@@ -262,12 +271,13 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   @SubscribeMessage('join_room')
   async handleJoinRoom(
-    @MessageBody() data: { chatId: string; userId: string },
+    @MessageBody() data: { chatId: string; userId: string; unlockToken?: string },
     @ConnectedSocket() client: Socket,
   ) {
     // Joining a room means receiving its messages live, so check access first.
     try {
       await this.chatService.assertCanRead(data.chatId, data.userId);
+      await this.privacy.assertUnlocked(data.userId, data.chatId, data.unlockToken);
       client.join(data.chatId);
     } catch {
       client.emit('message_error', { chatId: data.chatId, message: 'You do not have access to this chat' });
@@ -451,29 +461,38 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       ? `${VEMOJI_CATALOG.find((v) => v.type === vemojiType)?.fallbackEmoji ?? ''} Sent a Vemoji`.trim()
       : content || (mediaUrl ? '📎 Sent an attachment' : '');
 
+    const modes = await this.privacy.modesForChat(chatId, [
+      ...members.map((m) => m.userId),
+      ...delegates.map((d) => d.delegateId),
+    ]);
+    // What a recipient is told: everything, nothing (hidden) or only that
+    // something arrived (locked, with no name, text or chat id).
+    const tell = async (userId: string, token: string | null) => {
+      const mode = modes.get(userId);
+      if (mode === 'HIDDEN') return;
+      const locked = mode === 'LOCKED';
+      const title = locked ? 'Locked chat' : senderName;
+      const text = locked ? 'New message' : body;
+      const data: Record<string, string> = locked ? {} : { chatId };
+      if (token) {
+        await sendCategorizedPush(this.prisma, userId, 'messages', token, title, text, { type: 'chat_message', ...data });
+      }
+      await this.notifications.create(userId, 'chat.message', title, text, data);
+      if (locked) this.emitToUser(userId, 'locked_chat_activity', {});
+    };
+
     for (const member of members) {
       // Muted: still recorded as an in-app Notification (nothing is lost),
       // just no push alert/sound — same convention as every other
       // mute-a-thread feature.
       const isMuted = !!member.mutedUntil && member.mutedUntil > new Date();
-      const token = member.user.expoPushToken;
-      if (token && !isMuted) {
-        await sendCategorizedPush(this.prisma, member.userId, 'messages', token, senderName, body, {
-          type: 'chat_message',
-          chatId,
-        });
-      }
-      await this.notifications.create(member.userId, 'chat.message', senderName, body, { chatId });
+      await tell(member.userId, isMuted ? null : member.user.expoPushToken);
     }
     // A delegate reads this chat AS the owner, so the notification reads
     // exactly like it would for the owner themselves ("message from
     // {senderName}") — nothing here reveals the delegate relationship.
     for (const share of delegates) {
-      const token = share.delegate.expoPushToken;
-      if (token) {
-        await sendCategorizedPush(this.prisma, share.delegateId, 'messages', token, senderName, body, { type: 'chat_message', chatId });
-      }
-      await this.notifications.create(share.delegateId, 'chat.message', senderName, body, { chatId });
+      await tell(share.delegateId, share.delegate.expoPushToken);
     }
   }
 

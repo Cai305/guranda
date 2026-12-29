@@ -14,6 +14,8 @@ import { fetchApi } from '../utils/api';
 import { formatLastSeen } from '../utils/format';
 import { AI_ENABLED } from '../config/featureFlags';
 import { FIXED_COMPANION_IDS } from '../config/fixedCompanions';
+import ChatPrivacySheet from '../components/chat/ChatPrivacySheet';
+import { lockNow, syncChatPrivacy, useChatPrivacy } from '../utils/chatLock';
 
 export default function ChatListScreen({ navigation }: any) {
   const { theme } = useTheme();
@@ -30,6 +32,9 @@ export default function ChatListScreen({ navigation }: any) {
   const [initialLoading, setInitialLoading] = React.useState(true);
   const [storyGroups, setStoryGroups] = React.useState<any[]>([]);
   const [communities, setCommunities] = React.useState<any[]>([]);
+  const { protectedIds, lockedCount, lockedUnread } = useChatPrivacy();
+  // The chat whose lock/hide menu is open (press and hold a row).
+  const [privacyChat, setPrivacyChat] = React.useState<any | null>(null);
 
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING, TYPOGRAPHY }) => ({
     storyStrip: {
@@ -198,6 +203,9 @@ export default function ChatListScreen({ navigation }: any) {
 
   useFocusEffect(
     React.useCallback(() => {
+      // Back at the list, locked chats are locked again.
+      lockNow();
+      if (user?.userId) void syncChatPrivacy(user.userId);
       fetchChats();
       fetchStories();
       fetchCommunities();
@@ -211,11 +219,16 @@ export default function ChatListScreen({ navigation }: any) {
       fetchChats();
     };
 
+    // Says only that something arrived in a locked chat, never which.
+    const handleLocked = () => { if (user?.userId) void syncChatPrivacy(user.userId); };
+
     socket.on('new_message', handleNewMessage);
+    socket.on('locked_chat_activity', handleLocked);
     return () => {
       socket.off('new_message', handleNewMessage);
+      socket.off('locked_chat_activity', handleLocked);
     };
-  }, [socket]);
+  }, [socket, user?.userId]);
 
   const fetchChats = async () => {
     try {
@@ -286,6 +299,7 @@ export default function ChatListScreen({ navigation }: any) {
     <TouchableOpacity 
       style={styles.chatItem} 
       activeOpacity={0.7}
+      onLongPress={item.type === 'DIRECT' || item.type === 'GROUP' ? () => setPrivacyChat(item) : undefined}
       onPress={() => {
         if (item.type === 'COMMUNITY') {
           navigation.navigate('Community', { communityId: item.id, communityName: item.name });
@@ -466,7 +480,37 @@ export default function ChatListScreen({ navigation }: any) {
         })),
       }]
     : [];
-  const allSections = [...sections, ...communitySection];
+  // Filtered here too, so a list cached before a chat was locked cannot show it.
+  const allSections = [...sections, ...communitySection]
+    .map((s) => ({ ...s, data: s.data.filter((c: any) => !protectedIds.includes(c.id)) }))
+    .filter((s) => s.data.length > 0);
+
+  const renderLockedRow = () =>
+    lockedCount === 0 ? null : (
+      <TouchableOpacity
+        style={styles.chatItem}
+        activeOpacity={0.7}
+        onPress={() => navigation.navigate('PrivateChats', { tab: 'LOCKED' })}
+        accessibilityLabel="Locked chats"
+      >
+        <View style={styles.avatarContainer}>
+          <View style={styles.groupAvatar}>
+            <Ionicons name="lock-closed" size={22} color="#8B5CF6" />
+          </View>
+        </View>
+        <View style={styles.chatInfo}>
+          <Text style={styles.chatName}>Locked chats</Text>
+          <Text style={styles.chatType}>{lockedUnread ? 'New messages' : `${lockedCount} locked`}</Text>
+        </View>
+        {lockedUnread ? (
+          <View style={styles.unreadBadge}>
+            <Text style={styles.unreadBadgeText}>{lockedUnread}</Text>
+          </View>
+        ) : (
+          <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
+        )}
+      </TouchableOpacity>
+    );
 
   return (
     <SafeAreaView style={styles.container}>
@@ -482,6 +526,7 @@ export default function ChatListScreen({ navigation }: any) {
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           renderSectionHeader={renderSectionHeader}
+          ListHeaderComponent={renderLockedRow()}
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 90 }, allSections.length === 0 && { flex: 1 }]}
           stickySectionHeadersEnabled={false}
           refreshing={loading}
@@ -502,6 +547,13 @@ export default function ChatListScreen({ navigation }: any) {
       >
         <Ionicons name="add" size={30} color={COLORS.surface} />
       </TouchableOpacity>
+      <ChatPrivacySheet
+        chat={privacyChat && { id: privacyChat.id, name: privacyChat.name }}
+        onClose={(changed) => {
+          setPrivacyChat(null);
+          if (changed) { lockNow(); fetchChats(); }
+        }}
+      />
     </SafeAreaView>
   );
 }
