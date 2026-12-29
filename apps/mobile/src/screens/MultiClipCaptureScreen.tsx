@@ -79,9 +79,11 @@ export default function MultiClipCaptureScreen({ navigation, route }: any) {
     setIsRecording(true);
     setElapsedSec(0);
     timerRef.current = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    // Timed here: `elapsedSec` still holds the value from before recording.
+    const startedAt = Date.now();
     try {
       const result = await cameraRef.current.recordAsync({ maxDuration: MAX_CLIP_SECONDS });
-      if (result?.uri) addClip(result.uri, 'RECORDED', elapsedSec * 1000);
+      if (result?.uri) addClip(result.uri, 'RECORDED', Math.min(Date.now() - startedAt, MAX_CLIP_SECONDS * 1000));
     } finally {
       if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; }
       setIsRecording(false);

@@ -10,6 +10,7 @@ import { uploadMedia, fetchApi } from '../utils/api';
 import { generateVideoThumbnail } from '../utils/videoThumbnail';
 import { PickedSong } from './SongPickerScreen';
 import { PerformanceMode } from './PerformanceRecordScreen';
+import { performanceSound, useSongFollowsVideo } from '../utils/performanceSound';
 
 // The shared last step for all three modes and for resuming a saved draft —
 // only how the video's own audio and the song line up differs per mode:
@@ -29,18 +30,18 @@ export default function PerformancePreviewScreen({ navigation, route }: any) {
   const [caption, setCaption] = useState<string>(route?.params?.caption ?? '');
   const [saving, setSaving] = useState<'draft' | 'publish' | null>(null);
 
-  // KARAOKE keeps its own captured audio; EDITED's file already has its
-  // final composited audio baked in server-side — both play unmuted with no
-  // separate song player, even when a song is attached (attribution only).
-  const usesOwnAudio = mode === 'KARAOKE' || mode === 'EDITED';
-  const muteVideo = !usesOwnAudio;
+  const { ownSound, playsSong, songVolume } = performanceSound(mode);
+  const muteVideo = !ownSound;
+  const withSong = playsSong && !!song;
   const player = useVideoPlayer(videoUri, (p) => { p.loop = true; p.muted = muteVideo; });
-  const songPlayer = useAudioPlayer(muteVideo && song ? { uri: song.audioUrl } : null);
+  const songPlayer = useAudioPlayer(playsSong && song ? { uri: song.audioUrl } : null);
+  useSongFollowsVideo(player, songPlayer, offsetMs, withSong);
 
   useEffect(() => {
     player.play();
-    if (muteVideo && song) {
+    if (withSong) {
       songPlayer.loop = true;
+      songPlayer.volume = songVolume;
       songPlayer.seekTo(offsetMs / 1000);
       songPlayer.play();
     }

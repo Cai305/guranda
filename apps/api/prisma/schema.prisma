@@ -2092,8 +2092,8 @@ enum PerformanceMode {
   SONG_SYNC
   // Song plays aloud while recording (headphones recommended); the
   // recorded clip's own captured audio (voice, plus any speaker bleed if
-  // no headphones) is kept AS-IS and played back unmuted — no mixing
-  // happens, so this is a genuine one-take capture, not a produced mix.
+  // no headphones) is kept as is. Playback adds the song under it, since with
+  // headphones the recording holds the voice alone.
   KARAOKE
   // No song plays during recording — silent capture first, then the song
   // is attached afterward with a chosen start offset (offsetMs) against

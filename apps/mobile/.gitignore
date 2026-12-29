@@ -3,6 +3,9 @@
 # dependencies
 node_modules/
 
+# Copied from node_modules by setup-skia-web
+public/canvaskit.wasm
+
 # Expo
 .expo/
 dist/

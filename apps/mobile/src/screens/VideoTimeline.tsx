@@ -74,7 +74,7 @@ function TimelineClipSegment({ clip, index, selected, onChangeTrim, onDragReorde
 
   const segStyle = useAnimatedStyle(() => ({
     width: Math.max(MIN_PX, trimEndPx.value - trimStartPx.value),
-    transform: [{ translateX: dragX.value }],
+    transform: [{ translateX: trimStartPx.value + dragX.value }],
   }));
   const dimLeftStyle = useAnimatedStyle(() => ({ width: trimStartPx.value }));
   const dimRightStyle = useAnimatedStyle(() => ({ width: Math.max(0, fullPx - trimEndPx.value) }));

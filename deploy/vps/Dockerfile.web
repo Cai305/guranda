@@ -16,6 +16,8 @@ RUN npm run build -w @mxit2/types
 
 WORKDIR /app/apps/mobile
 ENV NODE_ENV=production NODE_OPTIONS=--max-old-space-size=6144
+# The photo editor's drawing engine for the web (public/canvaskit.wasm).
+RUN npx setup-skia-web public
 RUN npx expo export --platform web --output-dir /out
 
 FROM nginx:1.27-alpine

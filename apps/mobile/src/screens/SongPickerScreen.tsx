@@ -7,6 +7,7 @@ import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useTheme } from '../context/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi, uploadMedia } from '../utils/api';
+import { returnWithResult } from '../navigation/returnWithResult';
 
 export interface PickedSong {
   id: string;
@@ -80,7 +81,8 @@ export default function SongPickerScreen({ navigation, route }: any) {
 
   const pick = (song: PickedSong) => {
     previewPlayer.pause();
-    navigation.navigate(returnScreen, { [returnParamKey]: song });
+    const result = { [returnParamKey]: song };
+    if (!returnWithResult(navigation, returnScreen, result)) navigation.navigate(returnScreen, result);
   };
 
   const pickUploadFile = async () => {

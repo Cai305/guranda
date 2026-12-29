@@ -16,6 +16,7 @@ import { DURATION, EASING, useReducedMotion } from '../theme/motion';
 import VideoTimeline from './VideoTimeline';
 import EditorVideoCanvas from './editor/EditorVideoCanvas';
 import LayerView from './editor/LayerView';
+import { captureView } from './editor/captureView';
 import TextEditorModal from './editor/panels/TextEditorModal';
 import StickerPanel from './editor/panels/StickerPanel';
 import SimpleSlider from './editor/SimpleSlider';
@@ -76,8 +77,8 @@ export default function VideoEditorScreen({ navigation, route }: any) {
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
   const [stickerPickerOpen, setStickerPickerOpen] = useState(false);
 
-  const canvasRef = useRef<{ seekTo: (ms: number) => void }>(null);
   const exportShotRef = useRef<React.ComponentRef<typeof ViewShot>>(null);
+  const exportContentRef = useRef<View>(null);
 
   useEffect(() => {
     if (!templateId) return;
@@ -97,6 +98,18 @@ export default function VideoEditorScreen({ navigation, route }: any) {
 
   const clip = clips.find((c) => c.id === selectedClipId) ?? clips[0];
   const clipIndex = clips.findIndex((c) => c.id === selectedClipId);
+
+  // Where the selected clip begins in the finished video.
+  const clipStartMs = clips
+    .slice(0, Math.max(0, clipIndex))
+    .reduce((sum, c) => sum + ((c.trimEndMs ?? c.durationMs) - c.trimStartMs) / (c.speed || 1), 0);
+
+  const previewMusic = useMemo(
+    () => (musicSong
+      ? { url: musicSong.audioUrl, offsetMs: musicOffsetMs, volume: musicVolume, durationMs: (musicSong.durationSeconds || 0) * 1000 }
+      : null),
+    [musicSong, musicOffsetMs, musicVolume],
+  );
 
   const filterMatrix = useMemo(() => {
     const preset = FILTER_PRESETS.find((f) => f.key === filterPreset)?.matrix ?? IDENTITY_MATRIX;
@@ -208,7 +221,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
     for (const ov of targetClip.overlays) {
       setCaptureLayers(targetClip.overlays.map((o) => ({ ...o, hidden: o.id !== ov.id })));
       await new Promise((r) => setTimeout(r, 80));
-      const uri = await exportShotRef.current?.capture?.();
+      const uri = await captureView(exportShotRef, exportContentRef);
       if (!uri) continue;
       const finalUri = Platform.OS === 'android' && !uri.startsWith('file://') ? `file://${uri}` : uri;
       const { url } = await uploadMedia(finalUri, 'image');
@@ -314,7 +327,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
           captureOverlaysForClip above for why this needs no bounding-box math. */}
       <View style={{ position: 'absolute', left: -9999, top: -9999 }} pointerEvents="none">
         <ViewShot ref={exportShotRef} options={{ format: 'png', quality: 1 }}>
-          <View style={{ width: CANVAS_W, height: CANVAS_H }}>
+          <View ref={exportContentRef} collapsable={false} style={{ width: CANVAS_W, height: CANVAS_H }}>
             {captureLayers.filter((l) => !l.hidden).map((l) => (
               <LayerView key={l.id} layer={l} selected={false} canvasWidth={CANVAS_W} canvasHeight={CANVAS_H} onSelect={() => {}} onChange={() => {}} />
             ))}
@@ -341,11 +354,14 @@ export default function VideoEditorScreen({ navigation, route }: any) {
       <View style={styles.canvasWrap}>
         <TouchableOpacity activeOpacity={0.95} onPress={() => setPlaying((p) => !p)}>
           <EditorVideoCanvas
-            ref={canvasRef}
+            key={clip.id}
             sourceUrl={clip.sourceUrl}
             width={CANVAS_W}
             height={CANVAS_H}
             filterMatrix={filterMatrix}
+            filtered={filterPreset !== 'original'}
+            clipStartMs={clipStartMs}
+            music={previewMusic}
             speed={clip.speed}
             trimStartMs={clip.trimStartMs}
             trimEndMs={trimEndMs}
@@ -426,7 +442,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
         {panel === 'filter' ? (
           <AnimatedPanel>
             <View style={styles.panel}>
-              <Text style={styles.panelLabel}>FILTER — applied live to the whole video</Text>
+              <Text style={styles.panelLabel}>FILTER — whole video, shown while paused</Text>
               <View style={styles.chipRow}>
                 {VIDEO_FILTER_PRESETS.map((f) => (
                   <TouchableOpacity key={f.key} style={[styles.chip, filterPreset === f.key && styles.chipActive]} onPress={() => setFilterPreset(f.key)}>
@@ -486,7 +502,7 @@ export default function VideoEditorScreen({ navigation, route }: any) {
         {panel === 'voice' ? (
           <AnimatedPanel>
             <View style={styles.panel}>
-              <Text style={styles.panelLabel}>VOICE EFFECT</Text>
+              <Text style={styles.panelLabel}>VOICE EFFECT — heard in the finished video</Text>
               <View style={styles.chipRow}>
                 <TouchableOpacity style={[styles.chip, !voiceEffect && styles.chipActive]} onPress={() => setVoiceEffect(null)}>
                   <Text style={[styles.chipText, !voiceEffect && styles.chipTextActive]}>None</Text>

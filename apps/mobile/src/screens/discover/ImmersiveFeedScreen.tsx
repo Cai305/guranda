@@ -11,6 +11,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { VideoView, useVideoPlayer, type VideoPlayer as ExpoVideoPlayer } from 'expo-video';
 import { useAudioPlayer } from 'expo-audio';
 import { useEventListener } from 'expo';
+import { performanceSound, useSongFollowsVideo } from '../../utils/performanceSound';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { Ionicons } from '@expo/vector-icons';
 import { useHoldToSeek } from '../../hooks/useHoldToSeek';
@@ -957,20 +958,20 @@ function PerformanceFeedItem({ performance, isActive, navigation }: { performanc
   const [commentText, setCommentText] = useState('');
   const [posting, setPosting] = useState(false);
 
-  // KARAOKE keeps its own captured audio; EDITED's file already has its
-  // final composited audio baked in server-side — both play unmuted with no
-  // separate song player, even when a song is attached (attribution only).
-  const usesOwnAudio = performance.mode === 'KARAOKE' || performance.mode === 'EDITED';
-  const muteVideo = !usesOwnAudio;
+  const { ownSound, playsSong, songVolume } = performanceSound(performance.mode);
+  const muteVideo = !ownSound;
+  const withSong = playsSong && !!performance.song;
   const player = useVideoPlayer(resolveUrl(performance.videoUrl), (p) => { p.loop = true; p.muted = muteVideo; });
-  const songPlayer = useAudioPlayer(muteVideo && performance.song ? { uri: resolveUrl(performance.song.audioUrl) } : null);
+  const songPlayer = useAudioPlayer(playsSong && performance.song ? { uri: resolveUrl(performance.song.audioUrl) } : null);
+  useSongFollowsVideo(player, songPlayer, performance.offsetMs, withSong && isActive);
   const viewedRef = useRef(false);
 
   useEffect(() => {
     if (isActive) {
       player.play();
-      if (muteVideo && performance.song) {
+      if (withSong) {
         songPlayer.loop = true;
+        songPlayer.volume = songVolume;
         songPlayer.seekTo(performance.offsetMs / 1000);
         songPlayer.play();
       }
@@ -984,7 +985,7 @@ function PerformanceFeedItem({ performance, isActive, navigation }: { performanc
   }, [isActive]);
 
   const togglePlayPause = () => {
-    if (player.playing) { player.pause(); songPlayer.pause(); } else { player.play(); if (muteVideo && performance.song) songPlayer.play(); }
+    if (player.playing) { player.pause(); songPlayer.pause(); } else { player.play(); if (withSong) songPlayer.play(); }
   };
 
   const toggleLike = async () => {

@@ -15,8 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import ViewShot from 'react-native-view-shot';
 import { useTheme } from '../../context/ThemeContext';
-import EditorCanvas, { EditorCanvasHandle } from './EditorCanvas';
+import type { EditorCanvasHandle } from './EditorCanvas';
+import { EditorCanvas } from './photoCanvas';
 import Checkerboard from './Checkerboard';
+import { captureView } from './captureView';
 import FiltersPanel from './panels/FiltersPanel';
 import AdjustPanel from './panels/AdjustPanel';
 import StickerPanel from './panels/StickerPanel';
@@ -27,6 +29,7 @@ import TextEditorModal from './panels/TextEditorModal';
 import { useEditorFonts } from './fonts';
 import { buildFinalMatrix, FILTER_PRESETS, IDENTITY_MATRIX } from './filters';
 import { fetchApi, uploadImage } from '../../utils/api';
+import { returnWithResult } from '../../navigation/returnWithResult';
 import {
   Adjustments,
   DEFAULT_ADJUSTMENTS,
@@ -86,6 +89,7 @@ export default function MediaEditorScreen({ navigation, route }: any) {
 
   const canvasRef = useRef<EditorCanvasHandle>(null);
   const shotRef = useRef<React.ComponentRef<typeof ViewShot>>(null);
+  const shotContentRef = useRef<View>(null);
 
   const filterMatrix = useMemo(() => {
     const preset = FILTER_PRESETS.find((f) => f.key === filterKey)?.matrix ?? IDENTITY_MATRIX;
@@ -263,14 +267,15 @@ export default function MediaEditorScreen({ navigation, route }: any) {
     setActiveTool('none');
     try {
       await new Promise((r) => setTimeout(r, 60)); // let selection borders clear before capture
-      const uri = await shotRef.current?.capture?.();
+      const uri = await captureView(shotRef, shotContentRef);
       if (!uri) throw new Error('Could not capture image');
       let finalUri = uri;
       if (Platform.OS === 'android' && !uri.startsWith('file://')) {
         finalUri = `file://${uri}`;
       }
       if (returnScreen) {
-        navigation.navigate({ name: returnScreen, params: { [returnParamKey]: finalUri }, merge: true });
+        const result = { [returnParamKey]: finalUri };
+        if (!returnWithResult(navigation, returnScreen, result)) navigation.navigate(returnScreen, result);
       } else {
         navigation.navigate('PosterResult', { imageUri: finalUri });
       }
@@ -336,20 +341,22 @@ export default function MediaEditorScreen({ navigation, route }: any) {
       <View style={styles.canvasWrap}>
         {transparentBackground && <Checkerboard width={canvasWidth} height={canvasHeight} />}
         <ViewShot ref={shotRef} options={{ format: 'png', quality: 1 }} style={canvasContainerStyle}>
-          <EditorCanvas
-            ref={canvasRef}
-            imageUri={imageUri}
-            backgroundGradient={gradient}
-            transparentBackground={transparentBackground}
-            width={canvasWidth}
-            height={canvasHeight}
-            filterMatrix={filterMatrix}
-            cropEnabled={activeTool === 'crop'}
-            layers={layers}
-            selectedLayerId={selectedLayerId}
-            onSelectLayer={setSelectedLayerId}
-            onChangeLayerTransform={handleChangeLayerTransform}
-          />
+          <View ref={shotContentRef} collapsable={false} style={canvasContainerStyle}>
+            <EditorCanvas
+              ref={canvasRef}
+              imageUri={imageUri}
+              backgroundGradient={gradient}
+              transparentBackground={transparentBackground}
+              width={canvasWidth}
+              height={canvasHeight}
+              filterMatrix={filterMatrix}
+              cropEnabled={activeTool === 'crop'}
+              layers={layers}
+              selectedLayerId={selectedLayerId}
+              onSelectLayer={setSelectedLayerId}
+              onChangeLayerTransform={handleChangeLayerTransform}
+            />
+          </View>
         </ViewShot>
       </View>
 

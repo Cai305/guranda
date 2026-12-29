@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -18,6 +18,34 @@ ffmpeg.setFfprobePath(ffprobePath);
 const OUT_W = 1080;
 const OUT_H = 1920;
 const OUT_FPS = 30;
+const OUT_AUDIO = 'aformat=sample_rates=44100:channel_layouts=stereo';
+const ENCODE = [
+  '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+  '-c:a', 'aac', '-b:a', '160k', '-ar', '44100', '-ac', '2',
+  '-movflags', '+faststart',
+];
+
+/**
+ * The server fetches whatever a clip, overlay or song points at, so only our
+ * own public storage is allowed. Anything else could be used to reach
+ * services that are meant to be private.
+ */
+export function isOurStorageUrl(url: string, supabaseUrl = process.env.SUPABASE_URL): boolean {
+  try {
+    const target = new URL(url);
+    const ours = new URL(supabaseUrl ?? '');
+    return target.origin === ours.origin && target.pathname.startsWith('/storage/v1/object/public/');
+  } catch {
+    return false;
+  }
+}
+
+interface SourcePerformance {
+  videoUrl: string;
+  mode: string;
+  offsetMs: number;
+  song?: { audioUrl: string } | null;
+}
 
 interface EditPlanOverlay {
   imageUrl: string;
@@ -81,10 +109,11 @@ const FFMPEG_FILTER_PRESETS: Record<string, string | null> = {
 // resampling the audio's declared sample rate — a real, simple technique,
 // not a true pitch-shift-while-preserving-tempo algorithm (that needs
 // something like rubberband, which ffmpeg-static doesn't bundle). Honest
-// approximation, same spirit as the filter presets above.
+// approximation, same spirit as the filter presets above. `atempo` undoes the
+// change of speed, so the sound stays as long as the picture.
 const VOICE_EFFECT_FILTERS: Record<string, string> = {
-  chipmunk: 'asetrate=44100*1.6,aresample=44100',
-  deep: 'asetrate=44100*0.78,aresample=44100',
+  chipmunk: 'aresample=44100,asetrate=44100*1.6,aresample=44100,atempo=0.625',
+  deep: 'aresample=44100,asetrate=44100*0.78,aresample=44100,atempo=1.282051',
   robot: 'flanger=delay=2:depth=2:speed=1:shape=triangular',
   echo: 'aecho=0.8:0.85:400:0.35',
 };
@@ -97,7 +126,7 @@ const VOICE_EFFECT_FILTERS: Record<string, string> = {
 // see that file's comment. A render is much heavier than a transcode job,
 // so the single-concurrency limit matters even more here.
 @Injectable()
-export class VideoRenderService {
+export class VideoRenderService implements OnModuleInit {
   private readonly logger = new Logger(VideoRenderService.name);
   private readonly queue: RenderJob[] = [];
   private processing = false;
@@ -106,6 +135,16 @@ export class VideoRenderService {
     private prisma: PrismaService,
     private performances: PerformancesService,
   ) {}
+
+  // The queue lives in memory, so a restart (every deploy is one) drops it.
+  // Say so, instead of leaving those videos "rendering" for ever.
+  async onModuleInit(): Promise<void> {
+    const { count } = await this.prisma.videoProject.updateMany({
+      where: { status: 'RENDERING' },
+      data: { status: 'FAILED', errorMessage: 'The app restarted while your video was being made. Please try again.' },
+    });
+    if (count) this.logger.warn(`Marked ${count} interrupted render(s) as failed`);
+  }
 
   enqueue(projectId: string, publishStatus: 'DRAFT' | 'PUBLISHED'): void {
     this.queue.push({ projectId, publishStatus });
@@ -165,11 +204,14 @@ export class VideoRenderService {
       // ── Stage 4: duet/stitch composite with an existing performance ─────
       let finalPath = composedPath;
       if (project.sourcePerformanceId && project.compositionMode) {
-        const source = await this.prisma.performance.findUnique({ where: { id: project.sourcePerformanceId } });
+        const source = await this.prisma.performance.findUnique({
+          where: { id: project.sourcePerformanceId },
+          include: { song: { select: { audioUrl: true } } },
+        });
         if (source) {
           finalPath = await this.composeWithSource(
             composedPath,
-            source.videoUrl,
+            source,
             project.compositionMode as 'DUET' | 'STITCH',
             tempFiles,
           );
@@ -265,9 +307,16 @@ export class VideoRenderService {
 
     filters.push(speed !== 1 ? `[${lastLabel}]setpts=${(1 / speed).toFixed(6)}*PTS[vout]` : `[${lastLabel}]null[vout]`);
     const atempoChain = speed !== 1 ? buildAtempoChain(speed) : '';
+    // Every clip leaves here with sound exactly as long as its picture, silent
+    // if it had none, because joining clips needs both streams on each.
+    const sourceEndSec = Math.min(trimEndSec, probe.duration ?? trimEndSec);
+    const outSec = Math.max(0.1, (sourceEndSec - trimStartSec) / speed).toFixed(3);
     filters.push(
-      `[0:a]atrim=start=${trimStartSec}:end=${trimEndSec},asetpts=PTS-STARTPTS` +
-        (atempoChain ? `,${atempoChain}[aout]` : `[aout]`),
+      probe.hasAudio
+        ? `[0:a]atrim=start=${trimStartSec}:end=${trimEndSec},asetpts=PTS-STARTPTS` +
+            (atempoChain ? `,${atempoChain}` : '') +
+            `,apad,atrim=end=${outSec},${OUT_AUDIO}[aout]`
+        : `anullsrc=r=44100:cl=stereo,atrim=end=${outSec}[aout]`,
     );
 
     const outPath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-clip.mp4`);
@@ -277,16 +326,7 @@ export class VideoRenderService {
       overlayPaths.forEach((p) => cmd.input(p));
       cmd
         .complexFilter(filters.join(';'))
-        .outputOptions([
-          '-map', '[vout]',
-          '-map', '[aout]',
-          '-c:v', 'libx264',
-          '-crf', '20',
-          '-preset', 'veryfast',
-          '-c:a', 'aac',
-          '-b:a', '128k',
-          '-movflags', '+faststart',
-        ])
+        .outputOptions(['-map', '[vout]', '-map', '[aout]', ...ENCODE])
         .on('error', (err: Error) => reject(err))
         .on('end', () => resolve())
         .save(outPath);
@@ -320,18 +360,23 @@ export class VideoRenderService {
 
     const durations = await Promise.all(clipPaths.map((p) => this.probe(p).then((d) => d.duration ?? 1)));
 
-    const filters: string[] = [];
-    let curV = '0:v';
-    let curA = '0:a';
+    // A join and a cross-fade report time in different units; put every input,
+    // and the result of every join, on the same clock.
+    const filters: string[] = clipPaths.flatMap((_, i) => [
+      `[${i}:v]fps=${OUT_FPS},settb=AVTB,setpts=PTS-STARTPTS[nv${i}]`,
+      `[${i}:a]asetpts=PTS-STARTPTS[na${i}]`,
+    ]);
+    let curV = 'nv0';
+    let curA = 'na0';
     let curDur = durations[0];
     for (let i = 1; i < clipPaths.length; i++) {
       const transition = transitions[i - 1] ?? 'cut';
-      const nextV = `${i}:v`;
-      const nextA = `${i}:a`;
+      const nextV = `nv${i}`;
+      const nextA = `na${i}`;
       const outV = `v${i}`;
       const outA = `a${i}`;
       if (transition === 'cut') {
-        filters.push(`[${curV}][${nextV}]concat=n=2:v=1:a=0[${outV}]`);
+        filters.push(`[${curV}][${nextV}]concat=n=2:v=1:a=0,fps=${OUT_FPS},settb=AVTB[${outV}]`);
         filters.push(`[${curA}][${nextA}]concat=n=2:v=0:a=1[${outA}]`);
         curDur = curDur + durations[i];
       } else {
@@ -351,16 +396,7 @@ export class VideoRenderService {
       clipPaths.forEach((p) => cmd.input(p));
       cmd
         .complexFilter(filters.join(';'))
-        .outputOptions([
-          '-map', `[${curV}]`,
-          '-map', `[${curA}]`,
-          '-c:v', 'libx264',
-          '-crf', '20',
-          '-preset', 'veryfast',
-          '-c:a', 'aac',
-          '-b:a', '128k',
-          '-movflags', '+faststart',
-        ])
+        .outputOptions(['-map', `[${curV}]`, '-map', `[${curA}]`, ...ENCODE])
         .on('error', (err: Error) => reject(err))
         .on('end', () => resolve())
         .save(outPath);
@@ -394,14 +430,15 @@ export class VideoRenderService {
 
     const filters: string[] = [];
     filters.push(videoFilter ? `[0:v]${videoFilter}[vout]` : `[0:v]null[vout]`);
-    filters.push(voiceFilter ? `[0:a]${voiceFilter}[voice]` : `[0:a]anull[voice]`);
+    // Echo and pitch changes can run a little short or long: hold to the picture.
+    filters.push(`[0:a]${voiceFilter ? `${voiceFilter},` : ''}apad,atrim=end=${durationSec},${OUT_AUDIO}[voice]`);
 
     if (musicPath) {
       const offsetSec = Math.max(0, opts.musicOffsetMs / 1000);
       const volume = Math.min(1, Math.max(0, opts.musicVolume ?? 1));
       filters.push(
         `[1:a]atrim=start=${offsetSec},asetpts=PTS-STARTPTS,volume=${volume},` +
-          `apad,atrim=end=${durationSec},asetpts=PTS-STARTPTS[music]`,
+          `apad,atrim=end=${durationSec},asetpts=PTS-STARTPTS,${OUT_AUDIO}[music]`,
       );
       filters.push(`[voice][music]amix=inputs=2:duration=first:normalize=0[aout]`);
     } else {
@@ -414,20 +451,9 @@ export class VideoRenderService {
       if (musicPath) cmd.input(musicPath).inputOptions(['-stream_loop', '-1']);
       cmd
         .complexFilter(filters.join(';'))
-        .outputOptions([
-          '-map', '[vout]',
-          '-map', '[aout]',
-          // vout always comes out of the complexFilter graph (even the
-          // no-op `null` filter) so it must always be re-encoded, never
-          // stream-copied — "-c:v copy" on a filtergraph output is invalid.
-          '-c:v', 'libx264',
-          '-crf', '20',
-          '-preset', 'veryfast',
-          '-c:a', 'aac',
-          '-b:a', '160k',
-          '-shortest',
-          '-movflags', '+faststart',
-        ])
+        // vout comes out of the filter graph (even the no-op `null`), so it
+        // is always re-encoded, never stream-copied.
+        .outputOptions(['-map', '[vout]', '-map', '[aout]', '-shortest', ...ENCODE])
         .on('error', (err: Error) => reject(err))
         .on('end', () => resolve())
         .save(outPath);
@@ -438,13 +464,11 @@ export class VideoRenderService {
   // ── Duet (side-by-side) / Stitch (sequential) with an existing performance
   private async composeWithSource(
     composedPath: string,
-    sourceVideoUrl: string,
+    source: SourcePerformance,
     mode: 'DUET' | 'STITCH',
     tempFiles: string[],
   ): Promise<string> {
-    const sourcePath = await this.downloadToTemp(sourceVideoUrl, 'mp4');
-    tempFiles.push(sourcePath);
-
+    const sourcePath = await this.prepareSource(source, tempFiles);
     const outPath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-${mode.toLowerCase()}.mp4`);
 
     if (mode === 'DUET') {
@@ -463,32 +487,17 @@ export class VideoRenderService {
           .input(sourcePath)
           .input(composedPath)
           .complexFilter(filters)
-          .outputOptions([
-            '-map', '[vout]', '-map', '[aout]',
-            '-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast',
-            '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart',
-          ])
+          .outputOptions(['-map', '[vout]', '-map', '[aout]', '-shortest', ...ENCODE])
           .on('error', (err: Error) => reject(err))
           .on('end', () => resolve())
           .save(outPath);
       });
     } else {
-      // Stitch: normalize the source clip to the same encode, then
-      // concat-demux source -> new composite, full clips (not TikTok's
-      // "last ~5s of source" heuristic — a disclosed simplification).
-      const normSourcePath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-stitch-src.mp4`);
-      tempFiles.push(normSourcePath);
-      await new Promise<void>((resolve, reject) => {
-        ffmpeg(sourcePath)
-          .videoFilters(`scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=${OUT_FPS}`)
-          .outputOptions(['-c:v', 'libx264', '-crf', '20', '-preset', 'veryfast', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart'])
-          .on('error', (err: Error) => reject(err))
-          .on('end', () => resolve())
-          .save(normSourcePath);
-      });
+      // Stitch: concat-demux source -> new composite, full clips (not
+      // TikTok's "last ~5s of source" heuristic — a disclosed simplification).
       const listPath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-stitch-list.txt`);
       tempFiles.push(listPath);
-      const listContent = [normSourcePath, composedPath].map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
+      const listContent = [sourcePath, composedPath].map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
       await fs.writeFile(listPath, listContent, 'utf-8');
       await new Promise<void>((resolve, reject) => {
         ffmpeg()
@@ -504,17 +513,66 @@ export class VideoRenderService {
     return outPath;
   }
 
+  /**
+   * The original as people hear it, in the render's own format. A recording's
+   * file is not always its sound: Song Sync and Add Song After play muted
+   * beside the song, and Karaoke plays the voice with the song under it.
+   */
+  private async prepareSource(source: SourcePerformance, tempFiles: string[]): Promise<string> {
+    const videoPath = await this.downloadToTemp(source.videoUrl, 'mp4');
+    tempFiles.push(videoPath);
+    const probe = await this.probe(videoPath);
+    const durationSec = (probe.duration ?? 1).toFixed(3);
+
+    const songUrl = source.mode === 'EDITED' ? null : source.song?.audioUrl ?? null;
+    let songPath: string | null = null;
+    if (songUrl) {
+      songPath = await this.downloadToTemp(songUrl, 'mp3');
+      tempFiles.push(songPath);
+    }
+
+    const fit = `apad,atrim=end=${durationSec},${OUT_AUDIO}`;
+    const own = probe.hasAudio ? `[0:a]${fit}` : `anullsrc=r=44100:cl=stereo,atrim=end=${durationSec}`;
+    const song = `[1:a]atrim=start=${Math.max(0, source.offsetMs / 1000)},asetpts=PTS-STARTPTS,${fit}`;
+    const audio = !songPath
+      ? [`${own}[aout]`]
+      : source.mode === 'KARAOKE'
+        ? [`${own}[voice]`, `${song}[song]`, '[voice][song]amix=inputs=2:duration=first:normalize=0[aout]']
+        : [`${song}[aout]`];
+
+    const outPath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-source.mp4`);
+    tempFiles.push(outPath);
+    await new Promise<void>((resolve, reject) => {
+      const cmd = ffmpeg(videoPath);
+      if (songPath) cmd.input(songPath).inputOptions(['-stream_loop', '-1']);
+      cmd
+        .complexFilter(
+          [
+            `[0:v]scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},fps=${OUT_FPS}[vout]`,
+            ...audio,
+          ].join(';'),
+        )
+        .outputOptions(['-map', '[vout]', '-map', '[aout]', '-shortest', ...ENCODE])
+        .on('error', (err: Error) => reject(err))
+        .on('end', () => resolve())
+        .save(outPath);
+    });
+    return outPath;
+  }
+
   // ── Shared helpers ───────────────────────────────────────────────────────
   private async downloadToTemp(url: string, ext: string): Promise<string> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to download ${url} (${res.status} ${res.statusText})`);
+    if (!isOurStorageUrl(url)) throw new Error('Only files uploaded to Guranda can be used in a video');
+    // No redirects: one could point somewhere the check above would refuse.
+    const res = await fetch(url, { redirect: 'error' });
+    if (!res.ok) throw new Error(`Could not fetch an uploaded file (${res.status})`);
     const arrayBuffer = await res.arrayBuffer();
     const tempPath = path.join(os.tmpdir(), `${crypto.randomBytes(8).toString('hex')}-src.${ext}`);
     await fs.writeFile(tempPath, Buffer.from(arrayBuffer));
     return tempPath;
   }
 
-  private probe(filePath: string): Promise<{ width?: number; height?: number; duration?: number }> {
+  private probe(filePath: string): Promise<{ width?: number; height?: number; duration?: number; hasAudio: boolean }> {
     return new Promise((resolve, reject) => {
       ffmpeg.ffprobe(filePath, (err, data) => {
         if (err) return reject(err);
@@ -523,6 +581,7 @@ export class VideoRenderService {
           width: videoStream?.width,
           height: videoStream?.height,
           duration: data.format?.duration ? Number(data.format.duration) : undefined,
+          hasAudio: data.streams.some((s) => s.codec_type === 'audio'),
         });
       });
     });

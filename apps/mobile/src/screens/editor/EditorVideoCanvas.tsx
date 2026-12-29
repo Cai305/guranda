@@ -1,13 +1,19 @@
-import React, { forwardRef, useImperativeHandle } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Canvas, ColorMatrix, Group, Image as SkiaImage, useVideo } from '@shopify/react-native-skia';
-import { useFrameCallback, useSharedValue, runOnJS } from 'react-native-reanimated';
-import { ColorMatrix as Matrix, IDENTITY_MATRIX } from './filters';
+import { useEventListener } from 'expo';
+import { useAudioPlayer } from 'expo-audio';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { ColorMatrix as Matrix } from './filters';
 import { Layer, LayerTransform } from './types';
 import LayerView from './LayerView';
+import FilteredFrame from './FilteredFrame';
 
-export type EditorVideoCanvasHandle = {
-  seekTo: (ms: number) => void;
+export type PreviewMusic = {
+  url: string;
+  /** Where in the song the finished video starts. */
+  offsetMs: number;
+  volume: number;
+  durationMs: number;
 };
 
 type Props = {
@@ -15,77 +21,101 @@ type Props = {
   width: number;
   height: number;
   filterMatrix: Matrix;
-  /** Continuous multiplier (0.3–3) — driven entirely by our own frame pump, not a native rate, so the live preview genuinely shows the sped-up/slowed-down result (see comment below). */
+  /** A filter other than "original" is chosen. */
+  filtered: boolean;
+  /** 0.3–3 */
   speed: number;
   trimStartMs: number;
   trimEndMs: number;
   playing: boolean;
   overlays: Layer[];
-  /** Overlays outside [startMs, endMs) on THIS clip's local (post-trim) timeline are hidden — real timing, not "always visible while editing." */
+  /** Overlays outside [startMs, endMs) on THIS clip's local (post-trim) timeline are hidden. */
   currentClipMs: number;
   selectedOverlayId: string | null;
   onSelectOverlay: (id: string | null) => void;
   onChangeOverlayTransform: (id: string, t: LayerTransform) => void;
   onTimeUpdate: (clipLocalMs: number) => void;
+  /** Where this clip begins in the finished video, so the song lines up. */
+  clipStartMs: number;
+  music: PreviewMusic | null;
 };
 
-// The video editor's live preview — the direct video analogue of
-// EditorCanvas.tsx (the photo editor's Skia canvas). Same
-// `<Canvas><Image><ColorMatrix/></Image></Canvas>` shape, same LayerView
-// overlay system reused verbatim; the only real difference is the image
-// source: `useVideo()` (Skia's reanimated-driven video-texture hook) hands
-// back `currentFrame`, a SharedValue<SkImage> refreshed via `.nextImage()`
-// every time we move `seek` — Skia components accept a SharedValue directly
-// as a prop and re-render on the UI thread when it changes, so passing
-// `currentFrame` straight into `<SkiaImage image={currentFrame}>` gives a
-// genuinely live, frame-accurate preview with the SAME color-matrix filter
-// the photo editor applies, not a translucent tint approximation.
-//
-// Skia's `useVideo` has no playback-rate control (see its type — only
-// paused/seek/volume/looping), so speed is implemented ourselves: a
-// Reanimated `useFrameCallback` advances a virtual clock by
-// `deltaTime * speed` every frame and writes it straight to `seek` — this
-// is more correct than a native rate property anyway, since it's the exact
-// same "advance the timeline, then seek" model the server's ffmpeg
-// `setpts` step uses to change speed, so the live preview and the final
-// render agree.
-const EditorVideoCanvas = forwardRef<EditorVideoCanvasHandle, Props>(function EditorVideoCanvas(
-  {
-    sourceUrl, width, height, filterMatrix, speed, trimStartMs, trimEndMs, playing,
-    overlays, currentClipMs, selectedOverlayId, onSelectOverlay, onChangeOverlayTransform, onTimeUpdate,
-  },
-  ref,
-) {
-  const seek = useSharedValue<number | null>(trimStartMs / 1000);
-  const virtualTimeSec = useSharedValue(trimStartMs / 1000);
-  const lastReportedDecisecond = useSharedValue(-1);
+// The video editor's preview. Playback is the platform's own video player, so
+// it has sound, honours speed and works on phones and the web; the chosen song
+// plays beside it from the same point the server will mix it in. A colour
+// filter needs the frame's pixels, so it is drawn (FilteredFrame) while paused.
+// Voice effects are applied by the server and only heard in the finished video.
+export default function EditorVideoCanvas({
+  sourceUrl, width, height, filterMatrix, filtered, speed, trimStartMs, trimEndMs, playing,
+  overlays, currentClipMs, selectedOverlayId, onSelectOverlay, onChangeOverlayTransform, onTimeUpdate,
+  clipStartMs, music,
+}: Props) {
+  const startSec = trimStartMs / 1000;
+  const endSec = trimEndMs / 1000;
+  const [stillMs, setStillMs] = useState(trimStartMs);
+  const lastSec = useRef(startSec);
 
-  const { currentFrame } = useVideo(sourceUrl, { paused: true, seek, looping: false, volume: 0 });
+  const player = useVideoPlayer(sourceUrl, (p) => {
+    p.loop = true;
+    p.preservesPitch = true;
+    p.timeUpdateEventInterval = 0.1;
+    p.playbackRate = speed;
+    p.currentTime = startSec;
+  });
+  const song = useAudioPlayer(music ? { uri: music.url } : null);
 
-  useImperativeHandle(ref, () => ({
-    seekTo: (ms: number) => {
-      virtualTimeSec.value = ms / 1000;
-      seek.value = ms / 1000;
-    },
-  }));
+  const playSong = useCallback(() => {
+    if (!music) return;
+    let at = (music.offsetMs + clipStartMs) / 1000 + Math.max(0, player.currentTime - startSec) / speed;
+    if (music.durationMs > 0) at %= music.durationMs / 1000;
+    song.loop = true;
+    song.volume = music.volume;
+    void song.seekTo(at);
+    song.play();
+  }, [music, song, player, clipStartMs, startSec, speed]);
 
-  useFrameCallback((frameInfo) => {
-    'worklet';
-    const deltaSec = (frameInfo.timeSincePreviousFrame ?? 16.7) / 1000;
-    const startSec = trimStartMs / 1000;
-    const endSec = trimEndMs / 1000;
-    let next = virtualTimeSec.value + deltaSec * speed;
-    if (next >= endSec) next = startSec; // loop within the trimmed range
-    virtualTimeSec.value = next;
-    seek.value = next;
+  useEffect(() => { player.playbackRate = speed; }, [player, speed]);
 
-    const localMs = Math.round((next - startSec) * 1000);
-    const decisecond = Math.floor(localMs / 100);
-    if (decisecond !== lastReportedDecisecond.value) {
-      lastReportedDecisecond.value = decisecond;
-      runOnJS(onTimeUpdate)(localMs);
+  // Show the new first frame after a trim or a clip change.
+  useEffect(() => {
+    player.currentTime = startSec;
+    lastSec.current = startSec;
+    setStillMs(trimStartMs);
+  }, [player, startSec, trimStartMs, trimEndMs]);
+
+  useEffect(() => {
+    if (!playing) return undefined;
+    if (player.currentTime < startSec || player.currentTime >= endSec - 0.05) player.currentTime = startSec;
+    lastSec.current = player.currentTime;
+    player.play();
+    playSong();
+    return () => {
+      // The player may already be released when the screen is closing.
+      try {
+        player.pause();
+        setStillMs(Math.round(player.currentTime * 1000));
+        song.pause();
+      } catch { /* nothing left to stop */ }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, player, song, speed, music?.url, music?.offsetMs]);
+
+  useEffect(() => { if (music) song.volume = music.volume; }, [music, song]);
+
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (!playing) return;
+    // Loop inside the trimmed range; the song restarts with the clip.
+    if (currentTime >= endSec - 0.05 || currentTime < startSec - 0.25 || currentTime < lastSec.current - 0.5) {
+      player.currentTime = startSec;
+      lastSec.current = startSec;
+      player.play();
+      playSong();
+      onTimeUpdate(0);
+      return;
     }
-  }, playing);
+    lastSec.current = currentTime;
+    onTimeUpdate(Math.max(0, Math.round((currentTime - startSec) * 1000)));
+  });
 
   const visibleOverlays = overlays.filter(
     (l) => !l.hidden && currentClipMs >= (l as any).startMs && ((l as any).endMs == null || currentClipMs <= (l as any).endMs),
@@ -93,13 +123,12 @@ const EditorVideoCanvas = forwardRef<EditorVideoCanvasHandle, Props>(function Ed
 
   return (
     <View style={[styles.container, { width, height }]}>
-      <Canvas style={StyleSheet.absoluteFill}>
-        <Group>
-          <SkiaImage image={currentFrame} x={0} y={0} width={width} height={height} fit="cover">
-            <ColorMatrix matrix={filterMatrix.length ? filterMatrix : IDENTITY_MATRIX} />
-          </SkiaImage>
-        </Group>
-      </Canvas>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} surfaceType="textureView" />
+        {!playing && filtered ? (
+          <FilteredFrame sourceUrl={sourceUrl} timeMs={stillMs} width={width} height={height} filterMatrix={filterMatrix} />
+        ) : null}
+      </View>
 
       {visibleOverlays.map((layer) => (
         <LayerView
@@ -114,9 +143,7 @@ const EditorVideoCanvas = forwardRef<EditorVideoCanvasHandle, Props>(function Ed
       ))}
     </View>
   );
-});
-
-export default EditorVideoCanvas;
+}
 
 const styles = StyleSheet.create({
   container: { overflow: 'hidden', borderRadius: 16, backgroundColor: '#000' },
