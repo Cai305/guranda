@@ -195,61 +195,61 @@ export default function ProfileScreen({ navigation }: any) {
   // Grouped per architecture Phase 16 ("Control Center", not a 16-item flat
   // list) — Dashboard itself is deliberately absent here since it now lives
   // in My Zones > My Business, not duplicated in both places.
-  const settingsGroups: { label: string; items: { icon: string; label: string; onPress: () => void }[] }[] = [
+  const settingsGroups: { label: string; items: { icon: string; color: string; label: string; onPress: () => void }[] }[] = [
     {
       label: 'Account',
       items: [
-        { icon: 'person-outline', label: 'Edit Profile', onPress: () => navigation.navigate('EditProfile') },
-        { icon: 'shield-checkmark-outline', label: 'Security & Privacy', onPress: () => navigation.navigate('SecurityPrivacy') },
+        { icon: 'person-outline', label: 'Edit Profile', color: '#3B82F6', onPress: () => navigation.navigate('EditProfile') },
+        { icon: 'shield-checkmark-outline', label: 'Security & Privacy', color: '#10B981', onPress: () => navigation.navigate('SecurityPrivacy') },
       ],
     },
     {
       label: 'AI & Permissions',
       items: [
-        { icon: 'sparkles-outline', label: 'AI Access & Permissions', onPress: () => navigation.navigate('AiAccess') },
-        { icon: 'bulb-outline', label: 'AI Memory', onPress: () => navigation.navigate('AiMemory') },
-        { icon: 'construct-outline', label: 'Feature Builder', onPress: () => navigation.navigate('FeatureBuilder') },
-        { icon: 'storefront-outline', label: 'Browse Marketplace', onPress: () => navigation.navigate('FeatureMarketplace') },
-        { icon: 'shield-checkmark-outline', label: 'External Approvals', onPress: () => navigation.navigate('McpApprovals') },
-        { icon: 'link-outline', label: 'External Apps', onPress: () => navigation.navigate('ConnectedApps') },
+        { icon: 'sparkles-outline', label: 'AI Access & Permissions', color: '#8B5CF6', onPress: () => navigation.navigate('AiAccess') },
+        { icon: 'bulb-outline', label: 'AI Memory', color: '#F59E0B', onPress: () => navigation.navigate('AiMemory') },
+        { icon: 'construct-outline', label: 'Feature Builder', color: '#F97316', onPress: () => navigation.navigate('FeatureBuilder') },
+        { icon: 'storefront-outline', label: 'Browse Marketplace', color: '#EC4899', onPress: () => navigation.navigate('FeatureMarketplace') },
+        { icon: 'shield-checkmark-outline', label: 'External Approvals', color: '#14B8A6', onPress: () => navigation.navigate('McpApprovals') },
+        { icon: 'link-outline', label: 'External Apps', color: '#0EA5E9', onPress: () => navigation.navigate('ConnectedApps') },
       ],
     },
     {
       label: 'Activity',
       items: [
-        { icon: 'heart-outline', label: 'Relationship Requests', onPress: () => navigation.navigate('RelationshipRequests') },
-        { icon: 'call-outline', label: 'Call History', onPress: () => navigation.navigate('CallLog') },
-        { icon: 'ribbon-outline', label: 'Achievements', onPress: () => navigation.navigate('Achievements') },
+        { icon: 'heart-outline', label: 'Relationship Requests', color: '#F43F5E', onPress: () => navigation.navigate('RelationshipRequests') },
+        { icon: 'call-outline', label: 'Call History', color: '#22C55E', onPress: () => navigation.navigate('CallLog') },
+        { icon: 'ribbon-outline', label: 'Achievements', color: '#EAB308', onPress: () => navigation.navigate('Achievements') },
         // Not gated on canSponsor — CREATOR_PROMO/REVIEWER_RECOMMENDATION
         // campaign types are open to any user, only BUSINESS/MINI_APP_LAUNCH
         // need a verified business (enforced server-side in campaigns.service.ts).
-        ...(canSponsor ? [{ icon: 'ribbon-outline', label: 'Sponsor a Challenge', onPress: () => navigation.navigate('SponsorChallenge') }] : []),
+        ...(canSponsor ? [{ icon: 'ribbon-outline', label: 'Sponsor a Challenge', color: '#D946EF', onPress: () => navigation.navigate('SponsorChallenge') }] : []),
       ],
     },
     {
       label: 'Business Tools',
       items: [
-        { icon: 'code-working-outline', label: 'Developer Hub (Publish App)', onPress: () => setDevModalVisible(true) },
-        { icon: 'megaphone-outline', label: 'Business Campaigns', onPress: () => navigation.navigate('MyCampaigns') },
+        { icon: 'code-working-outline', label: 'Developer Hub (Publish App)', color: '#6366F1', onPress: () => setDevModalVisible(true) },
+        { icon: 'megaphone-outline', label: 'Business Campaigns', color: '#FB923C', onPress: () => navigation.navigate('MyCampaigns') },
       ],
     },
     {
       label: 'Notifications',
       items: [
-        { icon: 'notifications-outline', label: 'Notifications', onPress: () => navigation.navigate('NotificationsSettings') },
+        { icon: 'notifications-outline', label: 'Notifications', color: '#EF4444', onPress: () => navigation.navigate('NotificationsSettings') },
       ],
     },
     {
       label: 'Appearance & Language',
       items: [
-        { icon: 'color-palette-outline', label: 'Theme', onPress: () => navigation.navigate('Appearance') },
-        { icon: 'language-outline', label: 'Language', onPress: () => navigation.navigate('Language') },
+        { icon: 'color-palette-outline', label: 'Theme', color: '#A855F7', onPress: () => navigation.navigate('Appearance') },
+        { icon: 'language-outline', label: 'Language', color: '#06B6D4', onPress: () => navigation.navigate('Language') },
       ],
     },
     {
       label: 'Support',
       items: [
-        { icon: 'help-circle-outline', label: 'Help & Support', onPress: () => navigation.navigate('HelpSupport') },
+        { icon: 'help-circle-outline', label: 'Help & Support', color: '#60A5FA', onPress: () => navigation.navigate('HelpSupport') },
       ],
     },
   ];
@@ -817,8 +817,8 @@ export default function ProfileScreen({ navigation }: any) {
             </View>
           ) : gameStats.length === 0 ? (
             <View style={styles.cardRow}>
-              <View style={[styles.rowIcon, { backgroundColor: 'rgba(148,148,171,0.12)' }]}>
-                <Ionicons name="game-controller-outline" size={20} color={COLORS.textMuted} />
+              <View style={[styles.rowIcon, { backgroundColor: 'rgba(34, 211, 238, 0.12)' }]}>
+                <Ionicons name="game-controller-outline" size={20} color={COLORS.secondary} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle}>No games played yet</Text>
@@ -855,8 +855,8 @@ export default function ProfileScreen({ navigation }: any) {
             </View>
           ) : bookings.length === 0 ? (
             <View style={styles.cardRow}>
-              <View style={[styles.rowIcon, { backgroundColor: 'rgba(148,148,171,0.12)' }]}>
-                <Ionicons name="calendar-outline" size={20} color={COLORS.textMuted} />
+              <View style={[styles.rowIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
+                <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowTitle}>Nothing booked yet</Text>
@@ -891,8 +891,10 @@ export default function ProfileScreen({ navigation }: any) {
                   onPress={item.onPress}
                   activeOpacity={0.6}
                 >
-                  <Ionicons name={item.icon as any} size={22} color={COLORS.text} />
-                  <Text style={[styles.rowTitle, { flex: 1, marginLeft: SPACING.md }]}>{item.label}</Text>
+                  <View style={[styles.rowIcon, { backgroundColor: item.color + '26' }]}>
+                    <Ionicons name={item.icon as any} size={20} color={item.color} />
+                  </View>
+                  <Text style={[styles.rowTitle, { flex: 1 }]}>{item.label}</Text>
                   <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
                 </TouchableOpacity>
               ))}
