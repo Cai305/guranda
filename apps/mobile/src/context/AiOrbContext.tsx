@@ -1,18 +1,16 @@
 import React, { createContext, useContext, useRef, useState } from 'react';
-import { View, TouchableOpacity, Animated, Easing, useWindowDimensions, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, Animated, Easing, Platform, useWindowDimensions, StyleSheet } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { useAuth } from './AuthContext';
-import { useAiConversation } from './AiConversationContext';
 import { AI_ENABLED } from '../config/featureFlags';
 import AiChatDropdown from '../components/ai/AiChatDropdown';
-import HandsFreeOverlay from '../components/ai/HandsFreeOverlay';
 
-// How long the AI tab-bar button must be held before it activates full
-// voice mode (HandsFreeOverlay) — a ChatGPT-style continuous voice
-// conversation, not a one-shot dictation.
-const HOLD_MS = 7000;
+// How long the AI tab-bar button must be held to open the assistant talking
+// instead of typing. A tap opens it as usual.
+const HOLD_MS = 500;
 
 // The tray floats above the AI trigger regardless of which bottom-bar style
 // (config/tabBarStyles.ts) is active — since each style places that trigger
@@ -44,12 +42,11 @@ export function useAiOrb() {
 // inside the bottom tab bar (see CustomTabBar) instead of floating freely.
 export default function AiOrbProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
-  const { agentName } = useAiConversation();
   const insets = useSafeAreaInsets();
   const { height: screenHeight } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [pressing, setPressing] = useState(false);
-  const [handsFreeOpen, setHandsFreeOpen] = useState(false);
+  const [voice, setVoice] = useState(false);
 
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
@@ -65,8 +62,9 @@ export default function AiOrbProvider({ children }: { children: React.ReactNode 
     longPressFired.current = true;
     setPressing(false);
     resetProgress();
-    setOpen(false);
-    setHandsFreeOpen(true);
+    if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    setVoice(true);
+    setOpen(true);
   };
 
   const handlePressIn = () => {
@@ -89,14 +87,14 @@ export default function AiOrbProvider({ children }: { children: React.ReactNode 
       holdTimer.current = null;
     }
     resetProgress();
-    // The 7s hold already opened voice mode mid-press — a plain release
-    // afterward shouldn't also toggle the text tray.
+    // The hold already opened the tray mid-press, so releasing must not close it.
     if (longPressFired.current) return;
+    setVoice(false);
     setOpen(o => !o);
   };
 
-  const closeTray = () => setOpen(false);
-  const openTray = () => setOpen(true);
+  const closeTray = () => { setOpen(false); setVoice(false); };
+  const openTray = () => { setVoice(false); setOpen(true); };
 
   // Tray floats above wherever the active bar style put the AI trigger —
   // same anchor point the original small popover used — rather than
@@ -155,17 +153,10 @@ export default function AiOrbProvider({ children }: { children: React.ReactNode 
               <View style={styles.panel}>
                 <BlurView intensity={55} tint="dark" style={StyleSheet.absoluteFill} />
                 <View style={styles.tint} />
-                <AiChatDropdown onClose={closeTray} fill />
+                <AiChatDropdown onClose={closeTray} fill voice={voice} onVoiceChange={setVoice} />
               </View>
             </>
           )}
-
-          <HandsFreeOverlay
-            visible={handsFreeOpen}
-            agentName={agentName}
-            onClose={() => setHandsFreeOpen(false)}
-            onOpenTextChat={() => { setHandsFreeOpen(false); setOpen(true); }}
-          />
         </>
       )}
     </AiOrbContext.Provider>

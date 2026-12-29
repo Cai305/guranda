@@ -35,8 +35,7 @@ interface AiConversationContextValue {
   thinking: boolean;
   pending: AiPendingAction | null;
   activeAgentId: string | null;
-  /** Returns the assistant's reply text (null on error) — HandsFreeOverlay
-   * uses this to know what to speak, since it has no bubble UI of its own. */
+  /** Returns the assistant's reply text (null on error). */
   /** surface: the orb draws answers as cards, a chat thread as messages. */
   sendMessage: (text: string, surface?: AiSurface) => Promise<string | null>;
   resolveAction: (approved: boolean, surface?: AiSurface) => Promise<void>;
@@ -71,7 +70,7 @@ function friendlyErrorMessage(message?: string): string {
 }
 
 // Mounted once at the app root (see App.tsx, just outside AiOrbProvider so
-// both AiOrbProvider's children — AiChatDropdown, HandsFreeOverlay — and
+// the orb's tray (AiChatDropdown, typed or spoken) and
 // AiChatScreen (deep inside RootNavigator) share it). This is the single
 // source of truth for the AI conversation: bubbles, the widget the user is
 // currently looking at (via selectedIndex on a bubble's widgets), and

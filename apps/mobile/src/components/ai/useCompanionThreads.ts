@@ -53,7 +53,7 @@ export function useCompanionThreads() {
       add(id, { role: 'assistant', text: data.reply ?? '', widgets: data.widgets, fresh: true });
     } catch (e: any) {
       console.error('Companion chat failed:', e?.message);
-      add(id, { role: 'system', text: "Couldn't reach the AI service right now. Please try again in a moment." });
+      add(id, { role: 'system', text: "Couldn't reach the AI service right now. Please try again in a moment.", fresh: true });
     } finally {
       setBusy(null);
     }

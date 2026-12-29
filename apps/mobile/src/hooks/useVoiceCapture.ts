@@ -1,142 +1,130 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { useAudioRecorder, AudioModule, RecordingPresets } from 'expo-audio';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 
-export interface VoiceCaptureResult {
-  /** Transcribed text, or null if this platform can't transcribe on-device. */
-  text: string | null;
-  durationMs: number;
-}
+// Speech to text for one utterance at a time. Web uses the browser's Web Speech
+// API; phones use on-device recognition (expo-speech-recognition), so there is
+// no cloud key and no per-request cost. Needs a dev or release build, not Expo Go.
 
-// Web uses the browser's built-in Web Speech API. Native uses on-device
-// speech recognition (iOS SFSpeechRecognizer / Android SpeechRecognizer) via
-// expo-speech-recognition — no cloud API key, no per-request cost, no
-// network round-trip for the recognition itself. Requires a custom dev
-// client build (won't run in plain Expo Go).
+const webRecognition = (): any =>
+  Platform.OS === 'web' && typeof window !== 'undefined'
+    ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    : null;
+
 export function useVoiceCapture() {
-  const [isListening, setIsListening] = useState(false);
-  const [interimText, setInterimText] = useState('');
+  /** Everything heard so far in this utterance, updating as the user speaks. */
+  const [transcript, setTranscript] = useState('');
+  /** The recogniser stopped on its own (it does after a stretch of silence). */
+  const [ended, setEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const recognitionRef = useRef<any>(null);
-  const finalTranscriptRef = useRef('');
-  const startedAtRef = useRef(0);
+  const webRef = useRef<any>(null);
   const nativeActiveRef = useRef(false);
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const finalRef = useRef('');
+  const interimRef = useRef('');
+  // Raised by stop(), so a start still waiting on permission does not go on to listen.
+  const generation = useRef(0);
 
-  const canTranscribeWeb = Platform.OS === 'web'
-    && typeof window !== 'undefined'
-    && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const canTranscribe = Platform.OS !== 'web' || !!webRecognition();
 
-  const canTranscribeNative = Platform.OS !== 'web';
+  const publish = () => setTranscript(`${finalRef.current} ${interimRef.current}`.trim());
 
-  // Native speech events — the hook must be called unconditionally, but the
-  // listeners only act while a native recognition session is actually active.
+  // The listeners only act while a native session of ours is running.
   useSpeechRecognitionEvent('result', (event) => {
     if (!nativeActiveRef.current) return;
     const chunk = event.results[0]?.transcript ?? '';
     if (event.isFinal) {
-      finalTranscriptRef.current += `${chunk} `;
-      setInterimText('');
+      finalRef.current = `${finalRef.current} ${chunk}`.trim();
+      interimRef.current = '';
     } else {
-      setInterimText(chunk);
+      interimRef.current = chunk;
     }
+    publish();
   });
   useSpeechRecognitionEvent('error', (event) => {
-    if (!nativeActiveRef.current) return;
-    setError(event.message || event.error || 'Speech recognition error');
+    if (nativeActiveRef.current) setError(event.error || event.message || 'recognition-failed');
+  });
+  useSpeechRecognitionEvent('end', () => {
+    if (nativeActiveRef.current) setEnded(true);
   });
 
-  useEffect(() => () => {
-    if (nativeActiveRef.current) ExpoSpeechRecognitionModule.stop();
+  const release = useCallback(() => {
+    generation.current += 1;
+    const web = webRef.current;
+    webRef.current = null;
+    if (web) {
+      // Detached first: a late result must not leak into the next utterance.
+      web.onresult = null;
+      web.onerror = null;
+      web.onend = null;
+      try { web.abort(); } catch { /* already stopped */ }
+    }
+    if (nativeActiveRef.current) {
+      nativeActiveRef.current = false;
+      try { ExpoSpeechRecognitionModule.abort(); } catch { /* already stopped */ }
+    }
   }, []);
 
+  useEffect(() => release, [release]);
+
   const start = useCallback(async () => {
+    release();
+    const mine = generation.current;
+    finalRef.current = '';
+    interimRef.current = '';
+    setTranscript('');
+    setEnded(false);
     setError(null);
-    setInterimText('');
-    finalTranscriptRef.current = '';
-    startedAtRef.current = Date.now();
-
-    if (canTranscribeWeb) {
-      const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      const recognition = new Ctor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
-      recognition.onresult = (event: any) => {
-        let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const chunk = event.results[i][0].transcript;
-          if (event.results[i].isFinal) finalTranscriptRef.current += `${chunk} `;
-          else interim += chunk;
-        }
-        setInterimText(interim);
-      };
-      recognition.onerror = (event: any) => setError(event.error || 'Speech recognition error');
-      recognitionRef.current = recognition;
-      recognition.start();
-      setIsListening(true);
-      return;
-    }
-
-    if (canTranscribeNative) {
-      try {
-        const { granted } = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-        if (!granted) {
-          setError('Microphone/speech recognition permission was denied.');
-          return;
-        }
-        nativeActiveRef.current = true;
-        ExpoSpeechRecognitionModule.start({ lang: 'en-US', interimResults: true, continuous: true });
-        setIsListening(true);
-      } catch (e: any) {
-        setError(e.message || 'Could not start speech recognition.');
-      }
-      return;
-    }
 
     try {
-      const { granted } = await AudioModule.requestRecordingPermissionsAsync();
-      if (!granted) {
-        setError('Microphone permission was denied.');
+      const Web = webRecognition();
+      if (Web) {
+        const recognition = new Web();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+        recognition.onresult = (event: any) => {
+          let interim = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const chunk = event.results[i][0].transcript;
+            if (event.results[i].isFinal) finalRef.current = `${finalRef.current} ${chunk}`.trim();
+            else interim += chunk;
+          }
+          interimRef.current = interim;
+          publish();
+        };
+        recognition.onerror = (event: any) => setError(event.error || 'recognition-failed');
+        recognition.onend = () => setEnded(true);
+        webRef.current = recognition;
+        recognition.start();
         return;
       }
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setIsListening(true);
+
+      const { granted } = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (mine !== generation.current) return;
+      if (!granted) { setError('not-allowed'); return; }
+      nativeActiveRef.current = true;
+      ExpoSpeechRecognitionModule.start({
+        lang: 'en-US',
+        interimResults: true,
+        continuous: true,
+        // The default mode is for measuring and plays the spoken reply very quietly.
+        iosCategory: { category: 'playAndRecord', categoryOptions: ['defaultToSpeaker', 'allowBluetooth'], mode: 'default' },
+      });
     } catch (e: any) {
-      setError(e.message || 'Could not start recording.');
+      setError(e?.message || 'recognition-failed');
     }
-  }, [canTranscribeWeb, canTranscribeNative, recorder]);
+  }, [release]);
 
-  const stop = useCallback(async (): Promise<VoiceCaptureResult> => {
-    const durationMs = Date.now() - startedAtRef.current;
-    setIsListening(false);
+  /** Stops listening and returns what was heard. */
+  const stop = useCallback((): string => {
+    const text = `${finalRef.current} ${interimRef.current}`.trim();
+    finalRef.current = '';
+    interimRef.current = '';
+    release();
+    setTranscript('');
+    return text;
+  }, [release]);
 
-    if (canTranscribeWeb) {
-      recognitionRef.current?.stop();
-      recognitionRef.current = null;
-      const text = `${finalTranscriptRef.current} ${interimText}`.trim();
-      setInterimText('');
-      return { text: text || null, durationMs };
-    }
-
-    if (canTranscribeNative) {
-      ExpoSpeechRecognitionModule.stop();
-      nativeActiveRef.current = false;
-      const text = `${finalTranscriptRef.current} ${interimText}`.trim();
-      setInterimText('');
-      return { text: text || null, durationMs };
-    }
-
-    try {
-      await recorder.stop();
-    } catch {
-      // already stopped or never started — nothing to clean up
-    }
-    return { text: null, durationMs };
-  }, [canTranscribeWeb, canTranscribeNative, interimText, recorder]);
-
-  return { start, stop, isListening, interimText, error, canTranscribe: canTranscribeWeb || canTranscribeNative };
+  return { start, stop, transcript, ended, error, canTranscribe };
 }

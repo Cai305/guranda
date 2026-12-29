@@ -11,6 +11,8 @@ import { Companion, useCompanionThreads } from './useCompanionThreads';
 import AiMessage from './AiMessage';
 import { useAiConversation, AiBubble } from '../../context/AiConversationContext';
 import ChatComposer from '../chat/ChatComposer';
+import VoiceBar from './VoiceBar';
+import { useVoiceConversation } from './useVoiceConversation';
 
 const avatarFor = (name: string) => `https://api.dicebear.com/7.x/avataaars/png?seed=${encodeURIComponent(name)}`;
 
@@ -18,9 +20,12 @@ interface Props {
   onClose: () => void;
   /** Stretch to fill its container instead of the small popover's fixed 460px cap — used when hosted in the full-height tray sheet. */
   fill?: boolean;
+  /** Talking instead of typing: same conversation, spoken both ways. */
+  voice?: boolean;
+  onVoiceChange?: (voice: boolean) => void;
 }
 
-export default function AiChatDropdown({ onClose, fill }: Props) {
+export default function AiChatDropdown({ onClose, fill, voice = false, onVoiceChange }: Props) {
   const {
     agentName, agentExists, bubbles, thinking, pending,
     sendMessage, resolveAction,
@@ -172,10 +177,19 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
   };
 
   // typed messages and card buttons go to whoever is open
-  const prompt = (text: string) => {
-    if (active) sendToCompanion(active.id, text);
-    else sendMessage(text);
-  };
+  const prompt = (text: string) => (active ? sendToCompanion(active.id, text) : sendMessage(text));
+
+  const talking = voice && !(agentExists === false && !active);
+  const spoken = useVoiceConversation({
+    enabled: talking,
+    threadKey: active?.id ?? 'agent',
+    messages: shown,
+    working,
+    // Approvals belong to the user's own assistant.
+    pending: active ? null : pending,
+    send: prompt,
+    resolve: resolveAction,
+  });
 
   const goToSetup = () => {
     onClose();
@@ -204,10 +218,15 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
           )}
           <View>
             <Text style={styles.headerName}>{name}</Text>
-            <Text style={styles.headerStatus}>{working ? 'thinking…' : 'online'}</Text>
+            <Text style={styles.headerStatus}>{working ? 'thinking…' : talking ? 'voice' : 'online'}</Text>
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 6 }}>
+          {!talking && onVoiceChange && (
+            <TouchableOpacity style={styles.iconBtn} onPress={() => onVoiceChange(true)} accessibilityLabel="Talk instead">
+              <Ionicons name="mic-outline" size={17} color={COLORS.text} />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.iconBtn} onPress={goToSetup} accessibilityLabel="AI settings">
             <Ionicons name="settings-outline" size={16} color={COLORS.text} />
           </TouchableOpacity>
@@ -269,7 +288,7 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
             }}
           />
 
-          {working && (
+          {working && !talking && (
             <View style={styles.thinkingRow}>
               <ActivityIndicator size="small" color={COLORS.primary} />
               <Text style={styles.thinkingText}>{name} is thinking…</Text>
@@ -294,13 +313,24 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
             </View>
           )}
 
-          <ChatComposer
-            value={input}
-            onChangeText={setInput}
-            onSend={send}
-            placeholder={`Message ${name}…`}
-            sending={working}
-          />
+          {talking ? (
+            <VoiceBar
+              name={name}
+              phase={spoken.phase}
+              note={spoken.note}
+              transcript={spoken.transcript}
+              onMic={spoken.tapMic}
+              onType={() => onVoiceChange?.(false)}
+            />
+          ) : (
+            <ChatComposer
+              value={input}
+              onChangeText={setInput}
+              onSend={send}
+              placeholder={`Message ${name}…`}
+              sending={working}
+            />
+          )}
         </>
       )}
     </View>
