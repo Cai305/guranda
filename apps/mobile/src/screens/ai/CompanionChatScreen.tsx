@@ -9,6 +9,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { fetchApi } from '../../utils/api';
 import ChatComposer from '../../components/chat/ChatComposer';
+import { cardAsText } from '../../components/ai-widgets/answerCardData';
 
 // Real full-screen DM-style chat for the fixed platform personas (Sipho,
 // Thandi, Guranda AI Assistant) — deliberately NOT the floating orb pattern
@@ -67,10 +68,14 @@ export default function CompanionChatScreen({ navigation, route }: any) {
     setLoadingHistory(true);
     (async () => {
       try {
-        const res = await fetchApi(`/ai/companions/${companionId}/history`);
+        const res = await fetchApi(`/ai/companions/${companionId}/history`, { headers: { 'Cache-Control': 'no-cache' } });
         const history = res.ok ? await res.json() : [];
         if (Array.isArray(history) && history.length > 0) {
-          setBubbles(history.map((m: any) => ({ id: nextId(), role: m.role, text: m.content })));
+          // answers given as cards in the orb are written out here: this is a chat thread
+          setBubbles(history.map((m: any) => {
+            const card = m.widgets?.find((w: any) => w.renderAs === 'answer-card')?.data;
+            return { id: nextId(), role: m.role, text: card ? cardAsText(card) : m.content };
+          }));
           setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 80);
         } else {
           addBubble('assistant', `Hey, it's ${companionName} 👋 What's on your mind?`);

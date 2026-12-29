@@ -5,6 +5,7 @@ import { AgentRuntimeService } from './agent-runtime.service';
 import { ConversationHistoryService } from './conversation-history.service';
 import { CompanionChatService } from './companion-chat.service';
 import { AnthropicAdapter } from './anthropic-adapter';
+import { OpenAiAdapter } from './openai-adapter';
 import { LLM_ADAPTER } from './llm-adapter.token';
 import { WidgetActionResolverService } from './widget-action-resolver.service';
 import { InteractionEngineService } from './interaction-engine.service';
@@ -24,7 +25,11 @@ import { orchestratorToolsProvider } from './orchestrator-tools.provider';
     CompanionChatService,
     WidgetActionResolverService,
     InteractionEngineService,
-    { provide: LLM_ADAPTER, useClass: AnthropicAdapter },
+    // AI_PROVIDER=openai switches every AI feature to OpenAI; anything else keeps Claude.
+    {
+      provide: LLM_ADAPTER,
+      useFactory: () => (process.env.AI_PROVIDER === 'openai' ? new OpenAiAdapter() : new AnthropicAdapter()),
+    },
     orchestratorToolsProvider,
   ],
   exports: [

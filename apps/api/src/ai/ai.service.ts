@@ -7,6 +7,7 @@ import { ConversationHistoryService } from '../ai-runtime/conversation-history.s
 import { CompanionChatService } from '../ai-runtime/companion-chat.service';
 import { InteractionEngineService } from '../ai-runtime/interaction-engine.service';
 import { RuntimeMessage } from '../ai-runtime/llm-adapter.interface';
+import { toReplySurface } from '../ai-runtime/reply-surface';
 
 // The mobile client's on-the-wire pendingAction shape predates the Tool
 // Registry (it says "name", the registry says "toolName") — translated at
@@ -60,13 +61,14 @@ export class AiService {
     return this.companionChatService.getHistory(userId, companionId);
   }
 
-  async companionChat(userId: string, companionId: string, message: string) {
+  async companionChat(userId: string, companionId: string, message: string, surface?: string) {
     return this.interactionEngine.handle({
       source: 'text',
       persona: 'companion',
       userId,
       companionId,
       message,
+      surface: toReplySurface(surface),
     });
   }
 
@@ -153,12 +155,13 @@ export class AiService {
     return this.executor.getExecution(userId, executionId);
   }
 
-  async chat(userId: string, messages: RuntimeMessage[]) {
+  async chat(userId: string, messages: RuntimeMessage[], surface?: string) {
     const result = await this.interactionEngine.handle({
       source: 'text',
       persona: 'agent',
       userId,
       messages,
+      surface: toReplySurface(surface),
     });
     return {
       reply: result.reply,
@@ -208,6 +211,7 @@ export class AiService {
     conversation: RuntimeMessage[],
     action: WirePendingAction,
     approved: boolean,
+    surface?: string,
   ) {
     const result = await this.runtime.resumeAfterAction(
       userId,
@@ -215,6 +219,7 @@ export class AiService {
       action.toolUseId,
       { toolName: action.name, input: action.input, summary: action.summary },
       approved,
+      toReplySurface(surface),
     );
     return {
       reply: result.reply,

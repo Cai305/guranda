@@ -50,6 +50,9 @@ function makePrismaMock(agentPermissions: Record<string, boolean>) {
         return row;
       }),
     },
+    aiMemory: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     aiConversationMessage: {
       create: jest.fn().mockResolvedValue({}),
       findMany: jest.fn().mockResolvedValue([]),
@@ -371,5 +374,34 @@ describe('AgentRuntimeService', () => {
     ]);
     expect(llm.callHistory).toHaveLength(1);
     expect(result.widgetSelection).toBeUndefined();
+  });
+
+  it('a card ends the turn in the orb, with a conversation the client can send back', async () => {
+    const prisma = makePrismaMock({});
+    const { runtime, llm } = buildRuntime(prisma, [], [
+      {
+        content: '',
+        toolCalls: [{ id: 'c1', name: 'ui.card', input: { title: 'Balance', summary: 'You have R100.', icon: 'wallet' } }],
+        stopReason: 'tool_use',
+      },
+    ]);
+    const result = await runtime.runLoop('u1', [{ role: 'user', content: 'balance?' }], 'orb');
+    expect(llm.callHistory).toHaveLength(1);
+    expect(result.reply).toBe('You have R100.');
+    expect(result.widgets[0]).toMatchObject({ renderAs: 'answer-card', data: { title: 'Balance', openScreen: 'wallet' } });
+    expect(result.conversation.slice(-2).map((m) => m.role)).toEqual(['tool_result', 'assistant']);
+  });
+
+  it('offers cards to the orb only', async () => {
+    const offered = async (surface?: 'orb' | 'chat') => {
+      const { runtime, llm } = buildRuntime(makePrismaMock({}), [], [
+        { content: 'Hi', toolCalls: [], stopReason: 'end_turn' },
+      ]);
+      await runtime.runLoop('u1', [{ role: 'user', content: 'hi' }], surface);
+      return llm.callHistory[0].tools.some((t) => t.name === 'ui.card');
+    };
+    expect(await offered('orb')).toBe(true);
+    expect(await offered('chat')).toBe(false);
+    expect(await offered()).toBe(false);
   });
 });

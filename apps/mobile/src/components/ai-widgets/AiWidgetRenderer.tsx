@@ -3,6 +3,7 @@ import { View, ScrollView } from 'react-native';
 import WidgetCard, { WidgetCardProps } from './WidgetCard';
 import RideStatusCard from './RideStatusCard';
 import TripCard, { Trip } from './TripCard';
+import AnswerCard from './AnswerCard';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import PlatformWidget from '../widgets/PlatformWidget';
 import { PlatformWidgetData } from '../widgets/platformWidget';
@@ -23,6 +24,7 @@ export interface ToolWidget {
 interface AiWidgetRendererProps {
   widgets: ToolWidget[];
   navigation: any;
+  onPrompt?: (text: string) => void;
 }
 
 // AI tools can return a single portable widget (or a list of them). This is
@@ -146,7 +148,7 @@ function buildCardProps(renderAs: string, item: any, navigation: any): WidgetCar
   }
 }
 
-export default function AiWidgetRenderer({ widgets, navigation }: AiWidgetRendererProps) {
+export default function AiWidgetRenderer({ widgets, navigation, onPrompt }: AiWidgetRendererProps) {
   const styles = useThemedStyles(({ SPACING }) => ({
     container: { gap: SPACING.sm, marginTop: 6, alignSelf: 'stretch' },
     row: { gap: SPACING.sm, paddingRight: SPACING.lg },
@@ -158,6 +160,10 @@ export default function AiWidgetRenderer({ widgets, navigation }: AiWidgetRender
   return (
     <View style={styles.container}>
       {widgets.map((widget) => {
+        if (widget.renderAs === 'answer-card') {
+          if (!widget.data?.title) return null;
+          return <AnswerCard key={widget.toolCallId} id={widget.toolCallId} card={widget.data} navigation={navigation} onPrompt={onPrompt} />;
+        }
         const portable = platformWidgets(widget);
         if (portable.length) {
           return (

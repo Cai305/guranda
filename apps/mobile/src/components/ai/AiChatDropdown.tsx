@@ -1,21 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, FlatList, ActivityIndicator, ScrollView,
+  View, Text, TouchableOpacity, FlatList, ActivityIndicator, ScrollView, Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { navigate } from '../../navigation/navigationRef';
 import { fetchApi } from '../../utils/api';
-import { FIXED_COMPANION_IDS } from '../../config/fixedCompanions';
-import AiWidgetRenderer from '../ai-widgets/AiWidgetRenderer';
+import { Companion, useCompanionThreads } from './useCompanionThreads';
+import AiMessage from './AiMessage';
 import { useAiConversation, AiBubble } from '../../context/AiConversationContext';
 import ChatComposer from '../chat/ChatComposer';
 
-interface Companion {
-  localId: string;
-  name: string;
-}
+const avatarFor = (name: string) => `https://api.dicebear.com/7.x/avataaars/png?seed=${encodeURIComponent(name)}`;
 
 interface Props {
   onClose: () => void;
@@ -35,31 +32,29 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
   const { theme } = useTheme();
   const { COLORS, SPACING } = theme;
 
-  // One entry point, several personas (vision §3 / architecture Phase 4.1):
-  // the orb tray now surfaces the fixed companions (Sipho/Thandi/Guranda
-  // Assistant) alongside the user's own agent, rather than those three only
-  // being reachable by scrolling to find them in the chat list. Picking one
-  // hands off to CompanionChatScreen — the real, already-working screen for
-  // them — instead of reimplementing their conversation state in here.
+  // One entry point, several personas (vision §3 / architecture Phase 4.1): the fixed
+  // companions (Sipho/Thandi/Guranda AI) open right here, the same way the user's own
+  // agent does. Opening them from the chat list still gives a normal chat screen.
+  const [active, setActive] = useState<Companion | null>(null);
+  const { threads, busy, load, send: sendToCompanion } = useCompanionThreads();
   useEffect(() => {
     let cancelled = false;
     fetchApi('/ai/companions').then(async (res) => {
       if (!res.ok || cancelled) return;
-      const raw: { id: string; name: string }[] = await res.json();
-      const idByBackendId = Object.fromEntries(
-        Object.entries(FIXED_COMPANION_IDS).map(([localId, backendId]) => [backendId, localId]),
-      );
-      if (!cancelled) {
-        setCompanions(raw.map((c) => ({ localId: idByBackendId[c.id] ?? `ai-${c.id}`, name: c.name })));
-      }
+      const raw: Companion[] = await res.json();
+      if (!cancelled) setCompanions(raw);
     }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
   const openCompanion = (companion: Companion) => {
-    onClose();
-    navigate('CompanionChat', { companionId: companion.localId, companionName: companion.name });
+    setActive(companion);
+    load(companion);
   };
+
+  const name = active?.name ?? agentName;
+  const working = active ? busy === active.id : thinking;
+  const shown = active ? threads[active.id] ?? [] : bubbles;
 
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING, TYPOGRAPHY, SHADOW }) => ({
     // Note: `maxHeight` is intentionally only set here, not overridden in
@@ -109,11 +104,12 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
       justifyContent: 'center', alignItems: 'center',
     },
     headerName: { color: COLORS.text, fontWeight: '800', fontSize: 13 },
+    // flexGrow 0: a ScrollView grows by default, which stretched the chips into tall columns
     personaRow: {
-      flexDirection: 'row', gap: 6,
-      paddingHorizontal: SPACING.md, paddingVertical: 8,
+      flexGrow: 0, flexShrink: 0,
       borderBottomWidth: 1, borderBottomColor: COLORS.glassBorder,
     },
+    personaRowContent: { alignItems: 'center', gap: 6, paddingHorizontal: SPACING.md, paddingVertical: 8 },
     personaChip: {
       flexDirection: 'row', alignItems: 'center', gap: 5,
       paddingHorizontal: 10, paddingVertical: 5,
@@ -125,8 +121,7 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
       backgroundColor: COLORS.primary + '26',
       borderColor: COLORS.primary,
     },
-    personaChipDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.textMuted },
-    personaChipDotActive: { backgroundColor: COLORS.primary },
+    personaAvatar: { width: 18, height: 18, borderRadius: 9 },
     personaChipText: { color: COLORS.textMuted, fontSize: 11.5, fontWeight: '700' },
     personaChipTextActive: { color: COLORS.text },
     headerStatus: { color: COLORS.success, fontSize: 10 },
@@ -135,39 +130,6 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
       backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,
       justifyContent: 'center', alignItems: 'center',
     },
-    bubble: { maxWidth: '85%', borderRadius: RADIUS.md, padding: 10 },
-    bubbleUser: { alignSelf: 'flex-end', backgroundColor: COLORS.primary, borderBottomRightRadius: 4 },
-    bubbleText: { color: COLORS.text, fontSize: 13, lineHeight: 18 },
-    aiWidgetCard: {
-      alignSelf: 'stretch',
-      backgroundColor: COLORS.surface,
-      borderWidth: 1,
-      borderColor: COLORS.glassBorder,
-      borderRadius: RADIUS.md,
-      borderLeftWidth: 2,
-      borderLeftColor: COLORS.primary,
-      padding: 10,
-    },
-    aiReplyText: { color: COLORS.text, fontSize: 13, lineHeight: 17, fontWeight: '500' },
-    aiWidgetHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 6,
-    },
-    aiWidgetHeaderIcon: {
-      width: 18, height: 18, borderRadius: 9,
-      backgroundColor: COLORS.primary,
-      justifyContent: 'center', alignItems: 'center',
-    },
-    aiWidgetLabel: {
-      color: COLORS.textMuted,
-      fontSize: 10,
-      fontWeight: '700',
-      letterSpacing: 0.4,
-      textTransform: 'uppercase',
-    },
-    systemText: { color: COLORS.textMuted, fontSize: 11, textAlign: 'center', marginVertical: 2 },
     thinkingRow: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: SPACING.md, paddingBottom: 6 },
     thinkingText: { color: COLORS.textMuted, fontSize: 11 },
     approvalCard: {
@@ -200,13 +162,19 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
   // renders whatever the shared session currently holds.
   useEffect(() => {
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
-  }, [bubbles.length]);
+  }, [shown.length]);
 
   const send = () => {
     const text = input.trim();
     if (!text) return;
     setInput('');
-    sendMessage(text);
+    prompt(text);
+  };
+
+  // typed messages and card buttons go to whoever is open
+  const prompt = (text: string) => {
+    if (active) sendToCompanion(active.id, text);
+    else sendMessage(text);
   };
 
   const goToSetup = () => {
@@ -214,48 +182,29 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
     navigate('AiSetup');
   };
 
-  const renderBubble = ({ item }: { item: AiBubble }) => {
-    if (item.role === 'system') {
-      return <Text style={styles.systemText}>{item.text}</Text>;
-    }
-    if (item.role === 'user') {
-      return (
-        <View style={[styles.bubble, styles.bubbleUser]}>
-          <Text style={[styles.bubbleText, { color: '#FFF' }]}>{item.text}</Text>
-        </View>
-      );
-    }
-    // Assistant replies render as a widget card — same visual language
-    // (surface bg, hairline border) as the structured tool-result widgets
-    // below them, so plain text and product-list answers read as one thing.
-    return (
-      <View>
-        <View style={styles.aiWidgetCard}>
-          <View style={styles.aiWidgetHeader}>
-            <View style={styles.aiWidgetHeaderIcon}>
-              <Ionicons name="sparkles" size={10} color="#FFF" />
-            </View>
-            <Text style={styles.aiWidgetLabel}>{agentName}</Text>
-          </View>
-          <Text style={styles.aiReplyText} numberOfLines={4}>{item.text}</Text>
-        </View>
-        {item.widgets && item.widgets.length > 0 && (
-          <AiWidgetRenderer widgets={item.widgets} navigation={{ navigate }} />
-        )}
-      </View>
-    );
+  // Following a link from a card closes the tray, or it would stay on top of the screen it opened.
+  const trayNavigation = {
+    navigate: (name: string, params?: object) => { onClose(); navigate(name, params); },
   };
+
+  const renderBubble = ({ item }: { item: AiBubble }) => (
+    <AiMessage bubble={item} navigation={trayNavigation} onPrompt={prompt} />
+  );
 
   return (
     <View style={[styles.panel, fill && styles.panelFill]}>
       <View style={styles.header}>
         <View style={styles.headerCenter}>
-          <View style={styles.avatarOrb}>
-            <Ionicons name="sparkles" size={14} color="#FFF" />
-          </View>
+          {active ? (
+            <Image source={{ uri: avatarFor(active.name) }} style={styles.avatarOrb} />
+          ) : (
+            <View style={styles.avatarOrb}>
+              <Ionicons name="sparkles" size={14} color="#FFF" />
+            </View>
+          )}
           <View>
-            <Text style={styles.headerName}>{agentName}</Text>
-            <Text style={styles.headerStatus}>{thinking ? 'thinking…' : 'online'}</Text>
+            <Text style={styles.headerName}>{name}</Text>
+            <Text style={styles.headerStatus}>{working ? 'thinking…' : 'online'}</Text>
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -269,21 +218,30 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
       </View>
 
       {!!companions.length && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.personaRow} contentContainerStyle={{ gap: 6 }}>
-          <View style={[styles.personaChip, styles.personaChipActive]}>
-            <View style={[styles.personaChipDot, styles.personaChipDotActive]} />
-            <Text style={[styles.personaChipText, styles.personaChipTextActive]}>{agentName}</Text>
-          </View>
-          {companions.map((c) => (
-            <TouchableOpacity key={c.localId} style={styles.personaChip} activeOpacity={0.8} onPress={() => openCompanion(c)}>
-              <View style={styles.personaChipDot} />
-              <Text style={styles.personaChipText}>{c.name}</Text>
-            </TouchableOpacity>
-          ))}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.personaRow} contentContainerStyle={styles.personaRowContent}>
+          {[null, ...companions].map((c) => {
+            const on = (c?.id ?? null) === (active?.id ?? null);
+            return (
+              <TouchableOpacity
+                key={c?.id ?? 'agent'}
+                style={[styles.personaChip, on && styles.personaChipActive]}
+                activeOpacity={0.8}
+                onPress={() => (c ? openCompanion(c) : setActive(null))}
+                accessibilityState={{ selected: on }}
+              >
+                {c ? (
+                  <Image source={{ uri: avatarFor(c.name) }} style={styles.personaAvatar} />
+                ) : (
+                  <Ionicons name="sparkles" size={13} color={on ? COLORS.primary : COLORS.textMuted} />
+                )}
+                <Text style={[styles.personaChipText, on && styles.personaChipTextActive]}>{c?.name ?? agentName}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       )}
 
-      {agentExists === false ? (
+      {agentExists === false && !active ? (
         <View style={styles.setupCard}>
           <Ionicons name="sparkles-outline" size={28} color={COLORS.primary} />
           <Text style={styles.setupTitle}>Set up your AI companion</Text>
@@ -296,11 +254,12 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
         <>
           <FlatList
             ref={listRef}
-            data={bubbles}
+            data={shown}
             keyExtractor={b => String(b.id)}
             renderItem={renderBubble}
             style={styles.list}
-            contentContainerStyle={{ padding: SPACING.md, gap: 8 }}
+            contentContainerStyle={{ padding: SPACING.md, gap: 10 }}
+            showsVerticalScrollIndicator={false}
             onContentSizeChange={() => {
               // Widget card rows can settle their height a tick after this first
               // fires (nested horizontal ScrollView measurement), so scrollToEnd
@@ -310,14 +269,14 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
             }}
           />
 
-          {thinking && (
+          {working && (
             <View style={styles.thinkingRow}>
               <ActivityIndicator size="small" color={COLORS.primary} />
-              <Text style={styles.thinkingText}>{agentName} is thinking…</Text>
+              <Text style={styles.thinkingText}>{name} is thinking…</Text>
             </View>
           )}
 
-          {pending && (
+          {pending && !active && (
             <View style={styles.approvalCard}>
               <View style={styles.approvalHeader}>
                 <Ionicons name="shield-checkmark" size={16} color="#F59E0B" />
@@ -339,8 +298,8 @@ export default function AiChatDropdown({ onClose, fill }: Props) {
             value={input}
             onChangeText={setInput}
             onSend={send}
-            placeholder={`Message ${agentName}…`}
-            sending={thinking}
+            placeholder={`Message ${name}…`}
+            sending={working}
           />
         </>
       )}

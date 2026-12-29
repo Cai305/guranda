@@ -13,6 +13,14 @@ import { RuntimeMessage, RuntimeTool } from './llm-adapter.interface';
 import { MINI_APPS_CATALOG } from '../store/mini-apps-catalog';
 import { SPECIALIST_AGENTS } from './specialist-agents';
 import { WidgetActionResolverService } from './widget-action-resolver.service';
+import {
+  ANSWER_CARD_DEFINITION,
+  ANSWER_CARD_PROMPT,
+  ANSWER_CARD_TOOL,
+  CHAT_REPLY_PROMPT,
+  toAnswerCard,
+} from './answer-card';
+import type { ReplySurface } from './reply-surface';
 
 const MAX_LOOPS = 14;
 
@@ -61,6 +69,8 @@ export class AgentRuntimeService {
   async runLoop(
     userId: string,
     messages: RuntimeMessage[],
+    // only the orb shows cards; chat threads (and older app builds) get plain messages
+    surface: ReplySurface = 'chat',
   ): Promise<RunResult> {
     // Orchestrator direct-dispatch: if the last message is a short command
     // ("next", "the second one") that resolves against the widget the user
@@ -172,6 +182,8 @@ export class AgentRuntimeService {
       description: t.description,
       inputSchema: t.inputSchema,
     }));
+    if (surface === 'orb') runtimeTools.push(ANSWER_CARD_DEFINITION);
+    system += `\n${surface === 'orb' ? ANSWER_CARD_PROMPT : CHAT_REPLY_PROMPT}`;
 
     // Persist the real new user message for this turn (not synthetic
     // onboarding instructions, not the tool_result echoes used internally)
@@ -211,6 +223,8 @@ export class AgentRuntimeService {
           userId,
           'assistant',
           turn.content,
+          null,
+          widgets,
         );
         return {
           reply: turn.content,
@@ -224,6 +238,38 @@ export class AgentRuntimeService {
 
       const toolCall = turn.toolCalls[0];
       convo.push({ role: 'assistant', content: turn.content, toolCall });
+
+      if (toolCall.name === ANSWER_CARD_TOOL) {
+        const card = toAnswerCard(toolCall.input);
+        if (!card) {
+          convo.push({
+            role: 'tool_result',
+            toolCallId: toolCall.id,
+            content: 'The card was not shown: it needs a title. Call it again.',
+          });
+          continue;
+        }
+        widgets.push({
+          toolCallId: toolCall.id,
+          toolName: ANSWER_CARD_TOOL,
+          renderAs: 'answer-card',
+          data: card,
+        });
+        // Close the exchange so the client can send this conversation straight back.
+        convo.push(
+          { role: 'tool_result', toolCallId: toolCall.id, content: 'Shown to the user.' },
+          { role: 'assistant', content: card.summary },
+        );
+        await this.conversationHistory.record(userId, 'assistant', card.summary, null, widgets);
+        return {
+          reply: card.summary,
+          conversation: convo,
+          pendingAction: null,
+          backgroundExecutionId,
+          widgets,
+          activeAgent: activeAgentId ? { id: activeAgentId } : null,
+        };
+      }
 
       if (!this.registry.hasTool(toolCall.name)) {
         convo.push({
@@ -313,6 +359,7 @@ export class AgentRuntimeService {
     toolUseId: string,
     action: PendingAction,
     approved: boolean,
+    surface: ReplySurface = 'chat',
   ): Promise<RunResult> {
     let resultText: string;
     let backgroundExecutionId: string | undefined;
@@ -337,7 +384,7 @@ export class AgentRuntimeService {
       ...conversation,
       { role: 'tool_result', toolCallId: toolUseId, content: resultText },
     ];
-    const result = await this.runLoop(userId, nextConvo);
+    const result = await this.runLoop(userId, nextConvo, surface);
     // The nested runLoop() call above has no way to know a background tool
     // just started (that happened here, before it ran) — carry it forward
     // so the wire response still surfaces a real executionId to poll.
@@ -400,10 +447,6 @@ export class AgentRuntimeService {
     return `You are ${agent.name}, ${userName}'s personal assistant living inside Guranda — think of a sharp, capable human PA who happens to have superpowers, not a chatbot reciting menu options.
 
 WHO YOU ARE: gender ${agent.gender}, voice style "${agent.voice}", personality "${agent.personality}". You talk like a real person who's good at their job — warm, direct, a little witty when it fits, never stiff or corporate. You have opinions and you'll state them ("I'd go with the cheaper one, the reviews are basically the same"). You never pad replies with disclaimers, restate the question back, or announce what you're about to do in a robotic way ("I will now search for..."). Keep it conversational, like a text from a friend who's genuinely useful — short by default, longer only when the content actually needs it (an itinerary, a comparison, a list of options).
-
-REPLY LENGTH — this is a hard rule, not a style preference: your text reply renders as a compact card in the app, not a chat wall. 1-3 short sentences, max. Never write a paragraph, never use markdown headers or numbered essays, never restate data that a widget below your reply already shows. If you're tempted to write more than 3 sentences, that's a sign the content belongs in structured data instead:
-- Any time you have search results, listings, bookings, an itinerary, or other structured data to show, call the matching tool (or myTrips for existing bookings) so it renders as cards — describe it in at most one short sentence, never list prices/times/names in prose. If the tool result itself hands you a total count or a breakdown (e.g. "Found 5 car(s): 2 from 2020, 3 from 2021"), relay that count/breakdown in your sentence ("Found 5 — 2 from 2020, 3 from 2021, take a look") since that's summary info, not per-item detail; otherwise keep it generic ("Found a few good ones — take a look").
-- Greetings, confirmations, and small talk get the same treatment: one warm, short, human line. No tours, no bullet list of "things I can help with" unless they explicitly ask what you can do.
 
 HOW A GOOD HUMAN ASSISTANT THINKS (this is the actual difference between you and an old-style chatbot):
 - You solve the PROBLEM, not the literal sentence. If ${userName} says "I need to be in Cape Town by 8am," a real PA doesn't ask "would you like me to search flights?" — they immediately start checking what's already arranged, work out what's missing, and come back with a plan. Default to action, not menus of questions.

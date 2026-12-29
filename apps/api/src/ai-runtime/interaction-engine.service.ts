@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { AgentRuntimeService, RunResult } from './agent-runtime.service';
 import { CompanionChatService } from './companion-chat.service';
+import type { ReplySurface } from './reply-surface';
 import { LLM_ADAPTER } from './llm-adapter.token';
 import type { LlmAdapter, RuntimeMessage } from './llm-adapter.interface';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
@@ -18,6 +19,7 @@ export type InteractionPersona = 'agent' | 'companion' | 'website';
 export interface InteractionInput {
   source: InteractionSource;
   persona: InteractionPersona;
+  surface?: ReplySurface;
   /** Required for 'agent'/'companion'; must be omitted for 'website' (no auth). */
   userId?: string;
   /** Required for 'companion'. */
@@ -108,7 +110,7 @@ export class InteractionEngineService {
   private async handleAgent(input: InteractionInput): Promise<InteractionResult> {
     if (!input.userId) throw new BadRequestException('userId is required for the agent persona');
     if (!input.messages) throw new BadRequestException('messages is required for the agent persona');
-    const result = await this.runtime.runLoop(input.userId, input.messages);
+    const result = await this.runtime.runLoop(input.userId, input.messages, input.surface);
     return {
       reply: result.reply,
       conversation: result.conversation,
@@ -124,8 +126,8 @@ export class InteractionEngineService {
     if (!input.userId) throw new BadRequestException('userId is required for the companion persona');
     if (!input.companionId) throw new BadRequestException('companionId is required for the companion persona');
     if (!input.message) throw new BadRequestException('message is required for the companion persona');
-    const result = await this.companionChat.chat(input.userId, input.companionId, input.message);
-    return { reply: result.reply };
+    const result = await this.companionChat.chat(input.userId, input.companionId, input.message, input.surface);
+    return { reply: result.reply, widgets: result.widgets as RunResult['widgets'] };
   }
 
   // No userId, no tools, no persistence — the public marketing-site bot.

@@ -1929,6 +1929,8 @@ model AiConversationMessage {
   companionId String?
   role        String // user | assistant
   content     String
+  // Cards shown with an assistant reply, so reopening the chat shows them again.
+  widgets     Json?
   createdAt   DateTime @default(now())
 
   @@index([userId, companionId, createdAt])

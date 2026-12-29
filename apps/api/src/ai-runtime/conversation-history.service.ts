@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { answerCardText } from './answer-card';
+
+// Very large tool results are not worth keeping; the reply text still is.
+const MAX_WIDGET_BYTES = 100_000;
 
 // Durable record of real user/assistant exchanges — separate from the raw
 // per-request `conversation` array (which is ephemeral, client-held, and
@@ -19,10 +23,19 @@ export class ConversationHistoryService {
     role: 'user' | 'assistant',
     content: string,
     companionId: string | null = null,
+    widgets: unknown[] = [],
   ): Promise<void> {
-    if (!content?.trim()) return;
+    if (!content?.trim() && !widgets.length) return;
+    // round-trip through JSON: tool results can carry Dates, which a Json column rejects
+    const json = widgets.length ? JSON.stringify(widgets) : null;
     await this.prisma.aiConversationMessage.create({
-      data: { userId, companionId, role, content },
+      data: {
+        userId,
+        companionId,
+        role,
+        content: content ?? '',
+        widgets: json && json.length <= MAX_WIDGET_BYTES ? JSON.parse(json) : undefined,
+      },
     });
   }
 
@@ -77,7 +90,13 @@ export class ConversationHistoryService {
     if (rows.length === 0) return null;
     return rows
       .reverse()
-      .map((r) => `${r.role === 'user' ? 'User' : 'You'}: ${r.content}`)
+      .map((r) => {
+        const cards = (Array.isArray(r.widgets) ? (r.widgets as any[]) : [])
+          .filter((w) => w?.renderAs === 'answer-card')
+          .map((w) => ` [card shown: ${answerCardText(w.data)}]`)
+          .join('');
+        return `${r.role === 'user' ? 'User' : 'You'}: ${r.content}${cards}`;
+      })
       .join('\n');
   }
 }

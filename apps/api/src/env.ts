@@ -36,7 +36,7 @@ import { JWT_SECRET } from './auth/jwt-secret';
 const REQUIRED = ['DATABASE_URL', 'BLOB_READ_WRITE_TOKEN'] as const;
 
 const OPTIONAL_FEATURES: Record<string, string> = {
-  ANTHROPIC_API_KEY: 'the AI companion will be unavailable',
+  [process.env.AI_PROVIDER === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY']: 'the AI companion will be unavailable',
   GIPHY_API_KEY: 'the GIF picker will be unavailable',
   LIVEKIT_API_KEY: 'Live/calls will run on insecure self-hosted-dev LiveKit credentials',
   ROUTESTACK_API_KEY: 'AI-agent travel search will be unavailable',

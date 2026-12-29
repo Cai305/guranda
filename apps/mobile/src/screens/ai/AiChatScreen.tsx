@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import AiWidgetRenderer from '../../components/ai-widgets/AiWidgetRenderer';
+import AiMessage from '../../components/ai/AiMessage';
 import { useAiConversation, AiBubble } from '../../context/AiConversationContext';
 import ChatComposer from '../../components/chat/ChatComposer';
 
@@ -52,42 +52,12 @@ export default function AiChatScreen({ navigation, route }: any) {
     const text = input.trim();
     if (!text || thinking) return;
     setInput('');
-    await sendMessage(text);
+    await sendMessage(text, 'chat');
   };
 
-  const renderBubble = ({ item }: { item: AiBubble }) => {
-    if (item.role === 'system') {
-      return <Text style={styles.systemText}>{item.text}</Text>;
-    }
-    // User messages stay a normal chat bubble — only the assistant's own
-    // replies render as a widget card, matching the same visual language
-    // (glass background, hairline border) as the structured tool-result
-    // widgets below them, so a plain text answer and a product-list answer
-    // read as the same kind of thing instead of "text" vs "widget".
-    if (item.role === 'user') {
-      return (
-        <View style={[styles.bubble, styles.bubbleUser]}>
-          <Text style={[styles.bubbleText, { color: '#FFF' }]}>{item.text}</Text>
-        </View>
-      );
-    }
-    return (
-      <View>
-        <View style={styles.aiWidgetCard}>
-          <View style={styles.aiWidgetHeader}>
-            <View style={styles.aiWidgetHeaderIcon}>
-              <Ionicons name="sparkles" size={11} color="#FFF" />
-            </View>
-            <Text style={styles.aiWidgetLabel}>{agentName}</Text>
-          </View>
-          <Text style={styles.aiReplyText} numberOfLines={4}>{item.text}</Text>
-        </View>
-        {item.widgets && item.widgets.length > 0 && (
-          <AiWidgetRenderer widgets={item.widgets} navigation={navigation} />
-        )}
-      </View>
-    );
-  };
+  const renderBubble = ({ item }: { item: AiBubble }) => (
+    <AiMessage bubble={item} navigation={navigation} chat onPrompt={(text) => sendMessage(text, 'chat')} />
+  );
 
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING }) => ({
     root: { flex: 1, backgroundColor: COLORS.background },
@@ -109,54 +79,6 @@ export default function AiChatScreen({ navigation, route }: any) {
     },
     headerName: { color: COLORS.text, fontWeight: '800', fontSize: 15 },
     headerStatus: { color: COLORS.success, fontSize: 11 },
-    bubble: {
-      maxWidth: '82%',
-      borderRadius: RADIUS.lg,
-      padding: 12,
-    },
-    bubbleUser: {
-      alignSelf: 'flex-end',
-      backgroundColor: COLORS.primary,
-      borderBottomRightRadius: 4,
-    },
-    bubbleText: { color: COLORS.text, fontSize: 14, lineHeight: 20 },
-    // Widget-card container for every assistant reply — same visual language
-    // (glass fill, hairline border, RADIUS.md) as WidgetCard.tsx's tool-result
-    // cards, so a plain-text answer and a product-list answer both read as
-    // "a widget", not a chat bubble.
-    aiWidgetCard: {
-      alignSelf: 'stretch',
-      backgroundColor: COLORS.glass,
-      borderWidth: 1,
-      borderColor: COLORS.glassBorder,
-      borderLeftWidth: 2,
-      borderLeftColor: COLORS.primary,
-      borderRadius: RADIUS.md,
-      padding: SPACING.md,
-    },
-    aiReplyText: { color: COLORS.text, fontSize: 14, lineHeight: 19, fontWeight: '500' },
-    aiWidgetHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 8,
-    },
-    aiWidgetHeaderIcon: {
-      width: 20, height: 20, borderRadius: 10,
-      backgroundColor: COLORS.primary,
-      justifyContent: 'center', alignItems: 'center',
-    },
-    aiWidgetLabel: {
-      color: COLORS.textMuted,
-      fontSize: 10.5,
-      fontWeight: '700',
-      letterSpacing: 0.4,
-      textTransform: 'uppercase',
-    },
-    systemText: {
-      color: COLORS.textMuted, fontSize: 11.5,
-      textAlign: 'center', marginVertical: 2,
-    },
     thinkingRow: {
       flexDirection: 'row', gap: 8, alignItems: 'center',
       paddingHorizontal: SPACING.lg, paddingBottom: 6,
@@ -215,6 +137,7 @@ export default function AiChatScreen({ navigation, route }: any) {
           renderItem={renderBubble}
           style={{ flex: 1, minHeight: 0 }}
           contentContainerStyle={{ padding: SPACING.lg, gap: 10 }}
+          showsVerticalScrollIndicator={false}
           onContentSizeChange={() => {
             listRef.current?.scrollToEnd({ animated: true });
             setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150);
@@ -236,10 +159,10 @@ export default function AiChatScreen({ navigation, route }: any) {
             </View>
             <Text style={styles.approvalSummary}>{pending.summary}</Text>
             <View style={styles.approvalButtons}>
-              <TouchableOpacity style={[styles.approvalBtn, styles.declineBtn]} onPress={() => resolveAction(false)}>
+              <TouchableOpacity style={[styles.approvalBtn, styles.declineBtn]} onPress={() => resolveAction(false, 'chat')}>
                 <Text style={styles.declineText}>Decline</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.approvalBtn, styles.approveBtn]} onPress={() => resolveAction(true)}>
+              <TouchableOpacity style={[styles.approvalBtn, styles.approveBtn]} onPress={() => resolveAction(true, 'chat')}>
                 <Text style={styles.approveText}>Approve</Text>
               </TouchableOpacity>
             </View>

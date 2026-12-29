@@ -10,7 +10,11 @@ export interface AiBubble {
   role: 'user' | 'assistant' | 'system';
   text: string;
   widgets?: ToolWidget[];
+  /** Arrived during this session (as opposed to loaded history): animate it in. */
+  fresh?: boolean;
 }
+
+export type AiSurface = 'orb' | 'chat';
 
 export interface AiPendingAction {
   toolUseId: string;
@@ -33,8 +37,9 @@ interface AiConversationContextValue {
   activeAgentId: string | null;
   /** Returns the assistant's reply text (null on error) — HandsFreeOverlay
    * uses this to know what to speak, since it has no bubble UI of its own. */
-  sendMessage: (text: string) => Promise<string | null>;
-  resolveAction: (approved: boolean) => Promise<void>;
+  /** surface: the orb draws answers as cards, a chat thread as messages. */
+  sendMessage: (text: string, surface?: AiSurface) => Promise<string | null>;
+  resolveAction: (approved: boolean, surface?: AiSurface) => Promise<void>;
   addBubble: (role: AiBubble['role'], text: string, widgets?: ToolWidget[]) => void;
   /** First conversation after setup — call once, when the caller decides
    * onboarding is due (AiChatScreen does, based on its own route params). */
@@ -91,8 +96,8 @@ export function AiConversationProvider({ children }: { children: React.ReactNode
   const initialized = useRef(false);
 
   const addBubble = useCallback((role: AiBubble['role'], text: string, widgets?: ToolWidget[]) => {
-    if (!text) return;
-    setBubbles(prev => [...prev, { id: nextBubbleId(), role, text, widgets }]);
+    if (!text && !widgets?.length) return;
+    setBubbles(prev => [...prev, { id: nextBubbleId(), role, text: text || '', widgets, fresh: true }]);
   }, []);
 
   // Applies a direct-dispatch result (WidgetActionResolverService, server —
@@ -131,15 +136,15 @@ export function AiConversationProvider({ children }: { children: React.ReactNode
     }
   }, [addBubble, applyWidgetSelection]);
 
-  const sendMessage = useCallback(async (text: string): Promise<string | null> => {
+  const sendMessage = useCallback(async (text: string, surface: AiSurface = 'orb'): Promise<string | null> => {
     const trimmed = text.trim();
     if (!trimmed || thinking) return null;
     addBubble('user', trimmed);
     conversation.current = [...conversation.current, { role: 'user', content: trimmed }];
-    return runRequest('/ai/chat', { messages: conversation.current });
+    return runRequest('/ai/chat', { messages: conversation.current, surface });
   }, [thinking, addBubble, runRequest]);
 
-  const resolveAction = useCallback(async (approved: boolean) => {
+  const resolveAction = useCallback(async (approved: boolean, surface: AiSurface = 'orb') => {
     if (!pending) return;
     let action = pending;
     setPending(null);
@@ -156,14 +161,14 @@ export function AiConversationProvider({ children }: { children: React.ReactNode
         action = { ...action, input };
       } catch {
         addBubble('system', "Couldn't access that on your device — check the app's permission settings.");
-        await runRequest('/ai/resolve', { conversation: conversation.current, action, approved: false });
+        await runRequest('/ai/resolve', { conversation: conversation.current, action, approved: false, surface });
         return;
       }
     } else {
       addBubble('system', approved ? `✅ You approved: ${action.summary}` : `❌ You declined: ${action.summary}`);
     }
 
-    await runRequest('/ai/resolve', { conversation: conversation.current, action, approved });
+    await runRequest('/ai/resolve', { conversation: conversation.current, action, approved, surface });
   }, [pending, addBubble, runRequest]);
 
   const triggerWelcome = useCallback(async () => {
@@ -195,10 +200,10 @@ export function AiConversationProvider({ children }: { children: React.ReactNode
     initialized.current = true;
     (async () => {
       await refreshAgent();
-      const historyRes = await fetchApi('/ai/history').catch(() => null);
+      const historyRes = await fetchApi('/ai/history', { headers: { 'Cache-Control': 'no-cache' } }).catch(() => null);
       const history = historyRes?.ok ? await historyRes.json() : [];
       if (Array.isArray(history) && history.length > 0) {
-        setBubbles(history.map((m: any) => ({ id: nextBubbleId(), role: m.role, text: m.content })));
+        setBubbles(history.map((m: any) => ({ id: nextBubbleId(), role: m.role, text: m.content, widgets: m.widgets ?? undefined })));
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps

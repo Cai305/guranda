@@ -4,6 +4,13 @@ import { ConversationHistoryService } from './conversation-history.service';
 import { LLM_ADAPTER } from './llm-adapter.token';
 import type { LlmAdapter } from './llm-adapter.interface';
 import { FIXED_COMPANIONS, getFixedCompanion } from './fixed-companions';
+import {
+  ANSWER_CARD_DEFINITION,
+  ANSWER_CARD_PROMPT,
+  ANSWER_CARD_TOOL,
+  toAnswerCard,
+} from './answer-card';
+import type { ReplySurface } from './reply-surface';
 
 // A deliberately simple sibling to AgentRuntimeService's runLoop(): no tool
 // registry, no ActionExecutor, no permissions — Sipho/Thandi/Guranda
@@ -39,7 +46,8 @@ export class CompanionChatService {
     userId: string,
     companionId: string,
     message: string,
-  ): Promise<{ reply: string }> {
+    surface: ReplySurface = 'chat',
+  ): Promise<{ reply: string; widgets?: unknown[] }> {
     const companion = getFixedCompanion(companionId);
     if (!companion) throw new NotFoundException('Unknown companion');
 
@@ -59,17 +67,27 @@ export class CompanionChatService {
     await this.conversationHistory.record(userId, 'user', message, companionId);
 
     const turn = await this.llm.runTurn({
-      system,
+      system: surface === 'orb' ? `${system}\n${ANSWER_CARD_PROMPT}` : system,
       messages: [{ role: 'user', content: message }],
-      tools: [],
+      // in the orb they can answer with a card, like the personal assistant
+      tools: surface === 'orb' ? [ANSWER_CARD_DEFINITION] : [],
     });
+
+    const call = turn.toolCalls.find((c) => c.name === ANSWER_CARD_TOOL);
+    const card = call ? toAnswerCard(call.input) : null;
+    if (call && card) {
+      const widgets = [{ toolCallId: call.id, toolName: ANSWER_CARD_TOOL, renderAs: 'answer-card', data: card }];
+      await this.conversationHistory.record(userId, 'assistant', card.summary, companionId, widgets);
+      return { reply: card.summary, widgets };
+    }
+    const reply = turn.content || "Sorry, I didn't catch that. Say it another way?";
 
     await this.conversationHistory.record(
       userId,
       'assistant',
-      turn.content,
+      reply,
       companionId,
     );
-    return { reply: turn.content };
+    return { reply };
   }
 }

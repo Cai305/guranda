@@ -58,20 +58,21 @@ export class AiController {
   }
 
   @Post('chat')
-  async chat(@Request() req: any, @Body() body: { messages: any[] }) {
-    return this.aiService.chat(req.user.userId, body.messages || []);
+  async chat(@Request() req: any, @Body() body: { messages: any[]; surface?: string }) {
+    return this.aiService.chat(req.user.userId, body.messages || [], body.surface);
   }
 
   @Post('resolve')
   async resolve(
     @Request() req: any,
-    @Body() body: { conversation: any[]; action: any; approved: boolean },
+    @Body() body: { conversation: any[]; action: any; approved: boolean; surface?: string },
   ) {
     return this.aiService.resolveAction(
       req.user.userId,
       body.conversation || [],
       body.action,
       !!body.approved,
+      body.surface,
     );
   }
 
@@ -91,12 +92,13 @@ export class AiController {
   async companionChat(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { message: string },
+    @Body() body: { message: string; surface?: string },
   ) {
     return this.aiService.companionChat(
       req.user.userId,
       id,
       body.message || '',
+      body.surface,
     );
   }
 
