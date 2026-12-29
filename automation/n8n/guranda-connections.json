@@ -1,0 +1,798 @@
+{
+  "id": "gurandaConnections1",
+  "name": "Guranda connections",
+  "nodes": [
+    {
+      "id": "guranda-1",
+      "name": "From the AI",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "guranda-connections",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "guranda-connections"
+    },
+    {
+      "id": "guranda-2",
+      "name": "From Guranda?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.headers['x-gateway-key'] }}",
+              "rightValue": "={{ $env.N8N_GATEWAY_KEY }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "guranda-3",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        620
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: \"Not from Guranda.\" } }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "id": "guranda-4",
+      "name": "Do what was approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/book",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-5",
+      "name": "Did it work?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c4",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "guranda-6",
+      "name": "Report the problem",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        620
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error || \"The action failed.\" } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "guranda-7",
+      "name": "What was booked?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        880,
+        380
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "k0",
+                    "leftValue": "={{ $('From the AI').item.json.body.kind }}",
+                    "rightValue": "flight",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "flight"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "k1",
+                    "leftValue": "={{ $('From the AI').item.json.body.kind }}",
+                    "rightValue": "stay",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "stay"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "k2",
+                    "leftValue": "={{ $('From the AI').item.json.body.kind }}",
+                    "rightValue": "car",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "car"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "k3",
+                    "leftValue": "={{ $('From the AI').item.json.body.kind }}",
+                    "rightValue": "doctor",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "doctor"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "k4",
+                    "leftValue": "={{ $('From the AI').item.json.body.kind }}",
+                    "rightValue": "tickets",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "tickets"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "other"
+        }
+      }
+    },
+    {
+      "id": "guranda-8",
+      "name": "Done",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        380
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "guranda-9",
+      "name": "Flight: add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-10",
+      "name": "Flight: offer ride to the airport",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/offer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-11",
+      "name": "Stay: add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-12",
+      "name": "Stay: offer a ride",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        170
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/offer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-13",
+      "name": "Car: add pick-up to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        340
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-14",
+      "name": "Doctor: add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        510
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-15",
+      "name": "Doctor: offer a ride",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        510
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/offer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-16",
+      "name": "Tickets: add to calendar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        680
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/calendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "guranda-17",
+      "name": "Tickets: offer a ride",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        680
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.GURANDA_API_URL }}/connections/steps/offer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-gateway-key",
+              "value": "={{ $env.N8N_GATEWAY_KEY }}"
+            },
+            {
+              "name": "x-connection-ticket",
+              "value": "={{ $('From the AI').item.json.body.ticket }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "From the AI": {
+      "main": [
+        [
+          {
+            "node": "From Guranda?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Guranda?": {
+      "main": [
+        [
+          {
+            "node": "Do what was approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Do what was approved": {
+      "main": [
+        [
+          {
+            "node": "Did it work?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did it work?": {
+      "main": [
+        [
+          {
+            "node": "What was booked?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Report the problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What was booked?": {
+      "main": [
+        [
+          {
+            "node": "Flight: add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stay: add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Car: add pick-up to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Doctor: add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tickets: add to calendar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flight: add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Flight: offer ride to the airport",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flight: offer ride to the airport": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stay: add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Stay: offer a ride",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stay: offer a ride": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Car: add pick-up to calendar": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doctor: add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Doctor: offer a ride",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doctor: offer a ride": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tickets: add to calendar": {
+      "main": [
+        [
+          {
+            "node": "Tickets: offer a ride",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tickets: offer a ride": {
+      "main": [
+        [
+          {
+            "node": "Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "active": false
+}

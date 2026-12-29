@@ -6,6 +6,7 @@ import { ToolDefinition } from '../tool-registry/tool-registry.types';
 import { ContextManagerService } from './context-manager.service';
 import { CapabilityGrantService } from '../capabilities/capability-grant.service';
 import { AutomationGatewayService } from '../automation-gateway/automation-gateway.service';
+import { ConnectionsService } from '../connections/connections.service';
 import { WorkflowExecutionStatus } from '@prisma/client';
 
 export interface PendingAction {
@@ -49,6 +50,7 @@ export class ActionExecutorService {
     private contextManager: ContextManagerService,
     private capabilityGrants: CapabilityGrantService,
     private automationGateway: AutomationGatewayService,
+    private connections: ConnectionsService,
   ) {}
 
   async execute(
@@ -89,6 +91,7 @@ export class ActionExecutorService {
           toolName: tool.name,
           input,
           summary:
+            (await this.connections.describe(userId, tool.name, input)) ??
             tool.describeAction?.(input) ??
             `${tool.name}(${JSON.stringify(input)})`,
         },
@@ -214,14 +217,23 @@ export class ActionExecutorService {
   ): Promise<{ output: any; resultText: string; logId: string; success: boolean }> {
     const start = Date.now();
     try {
-      const output = await this.callWithRetry(() =>
-        tool.executesVia === 'n8n'
-          ? this.runViaGateway(userId, tool, input)
-          : tool.handler({ userId }, input),
-      );
+      // Connected actions go through n8n and are never retried: a retry
+      // could book or charge twice.
+      const connected = this.connections.handles(tool.name)
+        ? await this.connections.run(userId, tool.name, input)
+        : null;
+      const output = connected
+        ? connected.output
+        : await this.callWithRetry(() =>
+            tool.executesVia === 'n8n'
+              ? this.runViaGateway(userId, tool, input)
+              : tool.handler({ userId }, input),
+          );
       const durationMs = Date.now() - start;
-      const resultText =
-        tool.describeResult?.(input, output) ?? JSON.stringify(output);
+      const resultText = [
+        tool.describeResult?.(input, output) ?? JSON.stringify(output),
+        ...(connected?.notes ?? []),
+      ].join('\n');
       const log = existingLogId
         ? await this.prisma.toolExecutionLog.update({
             where: { id: existingLogId },

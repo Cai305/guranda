@@ -12,11 +12,12 @@ import { InteractionEngineService } from './interaction-engine.service';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { CapabilitiesModule } from '../capabilities/capabilities.module';
 import { AutomationGatewayModule } from '../automation-gateway/automation-gateway.module';
+import { ConnectionsModule } from '../connections/connections.module';
 
 import { orchestratorToolsProvider } from './orchestrator-tools.provider';
 
 @Module({
-  imports: [FeatureFlagsModule, CapabilitiesModule, AutomationGatewayModule],
+  imports: [FeatureFlagsModule, CapabilitiesModule, AutomationGatewayModule, ConnectionsModule],
   providers: [
     ContextManagerService,
     ActionExecutorService,

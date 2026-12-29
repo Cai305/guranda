@@ -15,6 +15,7 @@ import { Prisma, WorkflowExecution, WorkflowExecutionStatus } from '@prisma/clie
 // refactor — deliberately not a switch statement or per-provider service.
 const WORKFLOW_WEBHOOKS: Record<string, string | undefined> = {
   'telegram.sendMessage': process.env.N8N_TELEGRAM_SEND_WEBHOOK_URL,
+  connections: process.env.N8N_CONNECTIONS_WEBHOOK_URL,
 };
 
 // Payload keys that must never be persisted in plaintext in
@@ -27,6 +28,7 @@ const SECRET_PAYLOAD_KEYS = new Set([
   'botToken',
   'accessToken',
   'token',
+  'ticket',
   'apiKey',
   'password',
   'secret',

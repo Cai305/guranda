@@ -94,6 +94,7 @@ describe('ActionExecutorService', () => {
       // itself is never actually called — a jest stub just needs to satisfy
       // the constructor's dependency.
       { trigger: jest.fn() } as unknown as AutomationGatewayService,
+      { handles: () => false, describe: async () => null } as any,
     );
   });
 

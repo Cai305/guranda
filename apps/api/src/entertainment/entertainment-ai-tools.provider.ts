@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { defineTools } from '../tool-registry/define-tools';
 import { EntertainmentService } from './entertainment.service';
+import { formatWhen } from '../connections/connections';
 
 @Injectable()
 export class EntertainmentAiToolsProvider implements OnModuleInit {
@@ -29,7 +30,15 @@ export class EntertainmentAiToolsProvider implements OnModuleInit {
               ? 'No movies found.'
               : output
                   .slice(0, 8)
-                  .map((m) => `${m.id}: ${m.title}`)
+                  .map(
+                    (m) =>
+                      `${m.title}: ${
+                        (m.showtimes ?? [])
+                          .slice(0, 4)
+                          .map((t: any) => `showtimeId ${t.id} at ${t.cinema}, ${formatWhen(t.startsAt)}, R${t.price}`)
+                          .join('; ') || 'no upcoming showtimes'
+                      }`,
+                  )
                   .join('\n'),
         },
         {
@@ -49,7 +58,7 @@ export class EntertainmentAiToolsProvider implements OnModuleInit {
               ? 'No concerts found.'
               : output
                   .slice(0, 8)
-                  .map((c) => `${c.id}: ${c.artist} — ${c.title} — ${c.city}`)
+                  .map((c) => `${c.id}: ${c.artist} — ${c.title} — ${c.venue}, ${c.city} — ${formatWhen(c.startsAt)} — R${c.price}`)
                   .join('\n'),
         },
         {
@@ -72,7 +81,7 @@ export class EntertainmentAiToolsProvider implements OnModuleInit {
               ? 'No events found.'
               : output
                   .slice(0, 8)
-                  .map((e) => `${e.id}: ${e.title} — ${e.city}`)
+                  .map((e) => `${e.id}: ${e.title} — ${e.venue}, ${e.city} — ${formatWhen(e.startsAt)} — R${e.price}`)
                   .join('\n'),
         },
         {

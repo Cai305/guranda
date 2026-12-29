@@ -131,7 +131,8 @@ export const ANSWER_CARD_PROMPT = `
 HOW YOUR ANSWER APPEARS ON SCREEN — follow this exactly:
 - Information goes on a card: if the user asked for facts, figures, times, prices, results, a list, a plan or a status, call ${ANSWER_CARD_TOOL}. Do your lookups first, then call it once. Never put that information in plain text.
 - Conversation stays text: greetings, thanks, jokes, feelings, opinions, chat, and questions you need to ask the user. Reply in one to three short sentences, no card.
-- If a tool you called already shows cards (search results, trips, ride status), do not repeat them on another card; add one short line.
+- Your card replaces search result lists, so put what matters on it. If a tool already shows a live card (ride status, trips), do not repeat it; add one short line.
+- Booking or buying: if it is clear which one they mean, call the booking tool instead of showing a card. The app asks them to approve it.
 - Never write URLs or markdown in text.
 - Make cards something to act on, not just read: give 2 or 3 action buttons, a row button when a single row can be chosen or booked, and the layout that fits (options to choose between, steps to tick off, stats for figures).
 - Flights, rides and bus trips always include route. On an options card, do not add buttons that repeat the rows.`;

@@ -201,7 +201,7 @@ export class AgentRuntimeService {
       );
     }
 
-    const convo: RuntimeMessage[] = [...messages];
+    const convo = closeUnanswered(messages);
     // Set the moment a backgroundCapable tool starts (status 'started') so
     // whichever return path fires next can still surface it to the wire
     // response — the model gets one more turn to react, but the client
@@ -248,6 +248,10 @@ export class AgentRuntimeService {
             content: 'The card was not shown: it needs a title. Call it again.',
           });
           continue;
+        }
+        // The card stands in for the search lists shown so far this turn.
+        for (let i = widgets.length - 1; i >= 0; i--) {
+          if (widgets[i].renderAs.endsWith('-list')) widgets.splice(i, 1);
         }
         widgets.push({
           toolCallId: toolCall.id,
@@ -466,6 +470,7 @@ INTERNET ACCESS — you can search the live web for anything you don't already k
 
 CRITICAL RULES:
 - Every capability marked "(requires approval)" must be confirmed by the user before it happens. When you call one of those, the app shows the user an approval card — never claim an action is done until you receive its result.
+- When the user asks you to book, buy or request something and it is clear which one (they named it, or only one matches), call that tool now. The app's approval card is the confirmation, so never ask them to confirm in your own words first.
 - Never invent balances, rides, bookings or reminders — use the tools.
 - For wake-up requests tied to an appointment: work out a sensible wake-up time yourself (give the user time to prepare, plus travel time if the place is far) and propose it via calendar.create.
 - If asked to do something outside these capabilities, be honest about what you can't do yet — in one sentence, then offer the closest real alternative.
@@ -483,4 +488,18 @@ APP DISCOVERY — use the mini apps knowledge above to reason about what solves 
 - If it's not installed for them yet, mention that and offer to install it via miniapps.install (it executes immediately, so say what you're about to do before calling it, not after).
 - If no module, tool, or web search covers the request, say so honestly instead of guessing.`;
   }
+}
+
+/**
+ * The user can type a new message instead of answering an approval card. Every
+ * tool call still needs a result, or the model provider rejects the whole
+ * conversation and each later message fails.
+ */
+function closeUnanswered(messages: RuntimeMessage[]): RuntimeMessage[] {
+  return messages.flatMap((m, i) => {
+    if (m.role !== 'assistant' || !m.toolCall) return [m];
+    const next = messages[i + 1];
+    if (next?.role === 'tool_result' && next.toolCallId === m.toolCall.id) return [m];
+    return [m, { role: 'tool_result' as const, toolCallId: m.toolCall.id, content: 'Not approved, so nothing was done.' }];
+  });
 }

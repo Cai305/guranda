@@ -76,6 +76,7 @@ function buildRuntime(
     // No test tool in this suite uses executesVia: 'n8n' — a stub satisfies
     // the constructor without the gateway ever actually being called.
     { trigger: jest.fn() } as unknown as AutomationGatewayService,
+    { handles: () => false, describe: async () => null } as any,
   );
   const llm = new FakeLlmAdapter(script);
   const conversationHistory = new ConversationHistoryService(prisma);
@@ -403,5 +404,16 @@ describe('AgentRuntimeService', () => {
     expect(await offered('orb')).toBe(true);
     expect(await offered('chat')).toBe(false);
     expect(await offered()).toBe(false);
+  });
+
+  it('carries on when the user types instead of answering an approval', async () => {
+    const { runtime, llm } = buildRuntime(makePrismaMock({}), [], [
+      { content: 'Sure.', toolCalls: [], stopReason: 'end_turn' },
+    ]);
+    await runtime.runLoop('u1', [
+      { role: 'assistant', content: '', toolCall: { id: 'c9', name: 'demo.send', input: {} } },
+      { role: 'user', content: 'never mind, what is new?' },
+    ]);
+    expect(llm.callHistory[0].messages[1]).toMatchObject({ role: 'tool_result', toolCallId: 'c9' });
   });
 });

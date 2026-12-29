@@ -35,7 +35,8 @@ services:
     image: docker.n8n.io/n8nio/n8n:latest
     container_name: mxit2_n8n
     ports:
-      - "5678:5678"
+      # This machine only: the editor is open until an owner account exists.
+      - "127.0.0.1:5678:5678"
     environment:
       - N8N_HOST=localhost
       - N8N_PORT=5678
@@ -51,6 +52,10 @@ services:
       # n8n blocks $env access in expressions by default — needed for the
       # line above to actually resolve.
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      # For the "Guranda connections" workflow (automation/n8n): the shared key
+      # it checks and sends, and where the API is from inside the container.
+      - N8N_GATEWAY_KEY=${N8N_GATEWAY_KEY}
+      - GURANDA_API_URL=${GURANDA_API_URL:-http://host.docker.internal:3001}
     volumes:
       - mxit2_n8n_data:/home/node/.n8n
     restart: unless-stopped

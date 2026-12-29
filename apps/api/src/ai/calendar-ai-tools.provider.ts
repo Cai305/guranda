@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { defineTools } from '../tool-registry/define-tools';
 import { AiReminderService } from './ai-reminder.service';
+import { formatWhen } from '../connections/connections';
 
 @Injectable()
 export class CalendarAiToolsProvider implements OnModuleInit {
@@ -29,7 +30,7 @@ export class CalendarAiToolsProvider implements OnModuleInit {
               : output
                   .map(
                     (r) =>
-                      `"${r.title}" at ${r.fireAt.toISOString()}${r.prepNote ? ` (${r.prepNote})` : ''}`,
+                      `"${r.title}" at ${formatWhen(r.fireAt)}${r.prepNote ? ` (${r.prepNote})` : ''}`,
                   )
                   .join('\n'),
         },

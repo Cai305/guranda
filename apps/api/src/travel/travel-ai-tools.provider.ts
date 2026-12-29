@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { defineTools } from '../tool-registry/define-tools';
 import { TravelService } from './travel.service';
+import { formatWhen } from '../connections/connections';
 
 @Injectable()
 export class TravelAiToolsProvider implements OnModuleInit {
@@ -109,7 +110,7 @@ export class TravelAiToolsProvider implements OnModuleInit {
                   .slice(0, 8)
                   .map(
                     (f) =>
-                      `${f.id}: ${f.airline} ${f.flightNumber} ${f.origin}→${f.destination}, departs ${new Date(f.departureTime).toISOString()}, arrives ${new Date(f.arrivalTime).toISOString()}, ${f.price} R, ${f.seatsAvailable} seats left`,
+                      `${f.id}: ${f.airline} ${f.flightNumber} ${f.origin}→${f.destination}, departs ${formatWhen(new Date(f.departureTime))}, arrives ${formatWhen(new Date(f.arrivalTime))}, ${f.price} R, ${f.seatsAvailable} seats left`,
                   )
                   .join('\n'),
         },

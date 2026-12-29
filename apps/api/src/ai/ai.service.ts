@@ -15,6 +15,8 @@ import { toReplySurface } from '../ai-runtime/reply-surface';
 export interface WirePendingAction {
   toolUseId: string;
   name: string;
+  /** Same as name. The app reads this one to spot device actions; without it, Approve crashes. */
+  toolName: string;
   input: any;
   summary: string;
 }
@@ -31,6 +33,7 @@ function toWirePendingAction(
   return {
     toolUseId: p.toolUseId,
     name: p.toolName,
+    toolName: p.toolName,
     input: p.input,
     summary: p.summary,
   };

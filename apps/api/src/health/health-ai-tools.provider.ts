@@ -56,7 +56,7 @@ export class HealthAiToolsProvider implements OnModuleInit {
                   .slice(0, 8)
                   .map(
                     (p: any) =>
-                      `${p.id}: ${p.name || p.businessName} — ${p.specialty}`,
+                      `${p.id}: ${p.name || p.businessName} — ${p.specialty} — R${p.consultationFee}`,
                   )
                   .join('\n'),
         },
