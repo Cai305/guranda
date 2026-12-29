@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { gatewayKey } from './gateway-key';
 import { Prisma, WorkflowExecution, WorkflowExecutionStatus } from '@prisma/client';
 
 // Real per-workflowKey n8n webhook URL map. Exactly one entry today
@@ -118,7 +119,7 @@ export class AutomationGatewayService {
         });
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const gatewayKey = process.env.N8N_GATEWAY_KEY;
+    const key = gatewayKey();
     const gatewayKeyHeader = process.env.N8N_GATEWAY_KEY_HEADER || 'x-gateway-key';
 
     let n8nResult: { ok: boolean; result?: any; error?: string } | null = null;
@@ -135,7 +136,7 @@ export class AutomationGatewayService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(gatewayKey ? { [gatewayKeyHeader]: gatewayKey } : {}),
+          ...(key ? { [gatewayKeyHeader]: key } : {}),
         },
         body: JSON.stringify(payload),
         signal: controller.signal,

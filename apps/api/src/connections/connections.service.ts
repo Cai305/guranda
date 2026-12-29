@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma.service';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { AutomationGatewayService } from '../automation-gateway/automation-gateway.service';
+import { gatewayKey } from '../automation-gateway/gateway-key';
 import { BookingDetails, CONNECTIONS, Connection, Offer, formatWhen } from './connections';
 
 export type StepName = 'book' | 'calendar' | 'offer';
@@ -38,6 +39,37 @@ export class ConnectionsService {
     private registry: ToolRegistryService,
     private gateway: AutomationGatewayService,
   ) {}
+
+  private checked?: { at: number; result: Promise<{ n8n: string }> };
+
+  /**
+   * A full round trip with a made-up ticket: only a published workflow with the
+   * right key, able to reach this API, comes back with "expired". Nothing runs.
+   */
+  health(): Promise<{ n8n: string }> {
+    if (!this.checked || Date.now() - this.checked.at > 30_000) {
+      this.checked = { at: Date.now(), result: this.probe() };
+    }
+    return this.checked.result;
+  }
+
+  private async probe(): Promise<{ n8n: string }> {
+    const url = process.env.N8N_CONNECTIONS_WEBHOOK_URL;
+    const key = gatewayKey();
+    if (!url || !key) return { n8n: 'not configured' };
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-gateway-key': key },
+        body: JSON.stringify({ ticket: 'health-check', kind: 'other' }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const data: any = await res.json().catch(() => null);
+      return { n8n: data?.error === 'This ticket has expired.' ? 'ready' : `not ready (${res.status})` };
+    } catch {
+      return { n8n: 'unreachable' };
+    }
+  }
 
   handles(toolName: string): boolean {
     return toolName in CONNECTIONS;

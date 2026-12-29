@@ -50,6 +50,7 @@ tree_key() {
       api)  git -C "$APP_DIR/repo" rev-parse "$sha:apps/api" "$sha:packages/types" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile" ;;
       web)  git -C "$APP_DIR/repo" rev-parse "$sha:apps/mobile" "$sha:packages/types" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile.web" "$sha:deploy/vps/nginx-spa.conf" ;;
       site) git -C "$APP_DIR/repo" rev-parse "$sha:website" "$sha:package-lock.json" "$sha:deploy/vps/Dockerfile.site" ;;
+      n8n)  git -C "$APP_DIR/repo" rev-parse "$sha:automation/n8n" ;;
     esac
   } | tr '\n' ' ' | sha256sum | cut -c1-16
 }
@@ -109,6 +110,15 @@ else
   log "API unchanged, skipping its rebuild"
   # Apply any compose-only change (labels, networks, env). A no-op when nothing differs.
   docker compose up -d --no-build api >>"$LOG" 2>&1 || log "could not apply compose config to api"
+fi
+
+# ---- n8n: it loads the workflow when it starts, so restart it when that changes
+if needs_build n8n; then
+  if docker compose up -d --force-recreate n8n >>"$LOG" 2>&1; then
+    tree_key n8n > .key-n8n
+  else
+    log "could not restart n8n"
+  fi
 fi
 
 # ---- Web app and website: best effort ----------------------------------------

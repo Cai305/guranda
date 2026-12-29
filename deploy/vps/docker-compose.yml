@@ -9,6 +9,7 @@
 #   api   -> https://srv2281073.hstgr.cloud
 #   web   -> https://app.watercoolerhub.co.za      (the app, Expo web export)
 #   site  -> https://website.watercoolerhub.co.za  (marketing website)
+#   n8n   -> private: only the API can reach it (automation/n8n)
 #
 # Everything here is managed by deploy.sh; Coolify itself is not involved beyond
 # its proxy, and its own apps are untouched.
@@ -20,8 +21,16 @@ services:
     image: guranda-api:latest
     restart: unless-stopped
     env_file: .env
+    # Starting the API starts n8n too: deploy.sh only names api, web and site.
+    depends_on:
+      - n8n
+    environment:
+      N8N_CONNECTIONS_WEBHOOK_URL: http://guranda-n8n:5678/webhook/guranda-connections
+      N8N_GATEWAY_KEY_FILE: /key/gateway-key
+      N8N_GATEWAY_KEY_HEADER: x-gateway-key
     volumes:
       - uploads:/app/apps/api/uploads
+      - n8n_key:/key:ro
     networks:
       internal:
         # Unique name so the website never resolves another app's "api".
@@ -40,6 +49,48 @@ services:
       - traefik.http.routers.guranda-api.tls.certresolver=letsencrypt
       - traefik.http.routers.guranda-api.service=guranda-api
       - traefik.http.services.guranda-api.loadbalancer.server.port=3001
+
+  # Makes the key the API and n8n share, once, on the server, so nothing secret
+  # is in this public repository.
+  n8n-key:
+    image: docker.n8n.io/n8nio/n8n:3.7.6
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - test -s /key/gateway-key || head -c 32 /dev/urandom | sha256sum | cut -c1-64 > /key/gateway-key; chmod 444 /key/gateway-key
+    volumes:
+      - n8n_key:/key
+
+  # Connects approved bookings to what follows them. No port and no proxy
+  # labels: it is not reachable from the internet.
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.7.6
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      n8n-key:
+        condition: service_completed_successfully
+    entrypoint: ["/sbin/tini", "--", "/bin/sh", "-c"]
+    # The workflow in the repository is the source of truth: loaded on each start.
+    command:
+      - >
+        export N8N_GATEWAY_KEY="$$(cat /key/gateway-key)";
+        n8n import:workflow --input=/workflows/guranda-connections.json &&
+        n8n publish:workflow --id=gurandaConnections1;
+        exec n8n start
+    environment:
+      GURANDA_API_URL: http://guranda-api:3001
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      GENERIC_TIMEZONE: Africa/Johannesburg
+      EXECUTIONS_DATA_MAX_AGE: "168"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - n8n_key:/key:ro
+      - ./src/automation/n8n:/workflows:ro
+    networks:
+      internal:
+        aliases: [guranda-n8n]
 
   web:
     build:
@@ -100,3 +151,5 @@ networks:
 
 volumes:
   uploads:
+  n8n_data:
+  n8n_key:

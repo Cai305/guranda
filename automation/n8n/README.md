@@ -37,4 +37,11 @@ The editor is at http://localhost:5678. It asks you to create an owner account
 the first time. After editing the workflow there, export it back into this file
 so the change is not lost with the container.
 
-n8n is not part of the live server yet.
+## On the server
+
+`deploy/vps` runs n8n next to the API, pinned to the version this was tested
+with. It has no public address, generates its own shared key on first start, and
+loads the workflow from this folder each time it starts, so **change the workflow
+here, not in the server's editor**. To check the whole round trip:
+
+    https://srv2281073.hstgr.cloud/connections/health
