@@ -31,6 +31,7 @@ import {
   MentionChips, MentionTag, CalloutBanner, mentionBubbleStyle, submitChat, getMentionRules,
   DEFAULT_RULES, MentionRules, ChatRole,
 } from '../../components/live/MentionKit';
+import { aiBubbleStyle, LiveAiMessage, LiveAiThinking } from '../../components/live/LiveAiKit';
 import * as modApi from '../../data/liveCategoryApi';
 import { reportLiveStream } from '../../data/liveCategoryApi';
 
@@ -123,7 +124,11 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
     dismissSignal,
     livePrompt,
     promptResults,
-  } = useLiveSocket(isActive ? actualRoomName : undefined, myName, user?.userId, isActive && isRealStream ? authToken : null);
+    aiEnabled,
+    aiThinking,
+    chatNotice,
+  } = useLiveSocket(isActive ? actualRoomName : undefined, isActive && isRealStream ? authToken : null);
+  useEffect(() => { if (chatNotice) setChatNote(chatNotice.text); }, [chatNotice?.nonce]);
   // The server decides who is staff; a non-moderator's token is simply denied.
   const isWcStaff = wcStaff === 'ok';
 
@@ -385,7 +390,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
 
     // Bottom-left comment feed
     chatOverlayContainer: {
-      position: 'absolute', left: SPACING.md, right: 76, bottom: 68,
+      position: 'absolute', left: SPACING.md, right: 76, bottom: 88,
       height: 200, justifyContent: 'flex-end',
     },
     chatMessageBubble: { backgroundColor: 'rgba(0,0,0,0.4)', borderRadius: RADIUS.md, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 6, alignSelf: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' },
@@ -799,14 +804,18 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
         <View style={styles.chatOverlayContainer}>
           <ScrollView
             ref={chatRef}
+            // A live feed follows the newest line, including tall AI replies.
+            onContentSizeChange={() => chatRef.current?.scrollToEnd({ animated: true })}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ justifyContent: 'flex-end', flexGrow: 1 }}
           >
             {recentChat.map((m: any) => (
-              <View key={m.id} style={[styles.chatMessageBubble, mentionBubbleStyle(m)]}>
+              <View key={m.id} style={[styles.chatMessageBubble, mentionBubbleStyle(m), aiBubbleStyle(m)]}>
                 <MentionTag m={m} />
-                <Text style={styles.chatUser}>{m.senderName} </Text>
-                {m.msgType === 'emoji' && m.emojiType ? (
+                {!m.ai && <Text style={styles.chatUser}>{m.senderName} </Text>}
+                {m.ai ? (
+                  <LiveAiMessage m={m} />
+                ) : m.msgType === 'emoji' && m.emojiType ? (
                   <CustomEmoji type={m.emojiType} size={28} />
                 ) : m.msgType === 'gif' && m.gifUrl ? (
                   <Image source={{ uri: m.gifUrl }} style={styles.chatGif} resizeMode="cover" />
@@ -820,6 +829,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
                 )}
               </View>
             ))}
+            {aiThinking && <LiveAiThinking />}
           </ScrollView>
         </View>
 
@@ -839,7 +849,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
             app; the live-reaction tray (sound-linked emoji) and GIF picker
             are stream-specific extras, not duplicates of chat's own
             Vemoji/GIF pickers, so they ride along as extraButtons. */}
-        {isRealStream && <MentionChips value={message} role={chatRole} rules={mentionRules} onPick={pickCommand} />}
+        {isRealStream && <MentionChips value={message} role={chatRole} rules={mentionRules} onPick={pickCommand} aiEnabled={aiEnabled} />}
         {!!chatNote && <Text style={{ color: '#ff9aa8', fontSize: 13, fontWeight: '700', paddingHorizontal: 14, paddingBottom: 6 }}>{chatNote}</Text>}
         <ChatComposer
           value={message}
@@ -847,7 +857,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
           inputRef={chatInputRef}
           selection={chatSel}
           onSend={sendMessage}
-          placeholder="Add a comment..."
+          placeholder={aiEnabled ? 'Comment, or @ai to ask' : 'Add a comment...'}
           extraButtons={
             <>
               <TouchableOpacity

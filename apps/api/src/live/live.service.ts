@@ -184,6 +184,12 @@ export class LiveService {
     return room;
   }
 
+  async setAiChat(roomId: string, userId: string, enabled: boolean) {
+    const room = await this.requireHost(roomId, userId);
+    await this.prisma.liveRoom.update({ where: { id: room.id }, data: { aiChatEnabled: enabled } });
+    return room;
+  }
+
   /** Any signed-in viewer of a live room who has not been banned. */
   async requireLiveViewer(roomId: string, userId: string) {
     const room = await this.getRoom(roomId);

@@ -37,7 +37,7 @@ export default function LiveHostScreen({ navigation, route }: any) {
   const actualRoomName = roomName || `mock-room-${title}`;
   const hostName = user?.displayName || user?.username || 'Host';
   const { token: authToken } = useAuth();
-  const { raisedHands, speakers, sendAudioRoomEvent, participants, categoryEvent, wcState, wcSignals, dismissSignal, messages: chatMessages, sendMessage: sendChatComment, livePrompt, promptStats } = useLiveSocket(actualRoomName, hostName, user?.userId, roomId ? authToken : null);
+  const { raisedHands, speakers, sendAudioRoomEvent, participants, categoryEvent, wcState, wcSignals, dismissSignal, messages: chatMessages, sendMessage: sendChatComment, livePrompt, promptStats, aiEnabled, aiThinking, chatNotice } = useLiveSocket(actualRoomName, roomId ? authToken : null);
 
   const [viewers, setViewers] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -505,7 +505,7 @@ export default function LiveHostScreen({ navigation, route }: any) {
             screen holds, so they scroll; the controls above stay put. */}
         <ScrollView style={{ maxHeight: Math.round(winH * 0.52) }} contentContainerStyle={{ gap: 10, paddingBottom: 4 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {isReal && roomId && (
-          <HostChatPanel roomId={roomId} messages={chatMessages} sendComment={sendChatComment} startOpen />
+          <HostChatPanel roomId={roomId} messages={chatMessages} sendComment={sendChatComment} startOpen aiEnabled={aiEnabled} aiThinking={aiThinking} notice={chatNotice} />
         )}
         {isReal && roomId && (
           <HostPromptsPanel roomId={roomId} live={livePrompt} stats={promptStats} />

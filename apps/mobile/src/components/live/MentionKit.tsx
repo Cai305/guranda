@@ -7,6 +7,7 @@ const fresh = (endpoint: string, init: RequestInit = {}) =>
   fetchApi(endpoint, { ...init, headers: { ...((init.headers as Record<string, string>) || {}), 'Cache-Control': 'no-cache' } });
 
 import type { LiveChatMessage } from '../../live/useLiveSocket';
+import { AI_COLOR, aiBubbleStyle, LiveAiMessage, LiveAiSwitch, LiveAiThinking } from './LiveAiKit';
 
 // Live chat commands. Everything typed in a live is a plain comment, except a
 // message that STARTS with a command:
@@ -114,12 +115,13 @@ export async function submitChat(
 
 /** Tap-to-insert chips, shown while the box starts with "@" and has no space yet. */
 export function MentionChips({
-  value, role, rules, onPick,
-}: { value: string; role: ChatRole; rules: MentionRules; onPick: (text: string) => void }) {
+  value, role, rules, onPick, aiEnabled,
+}: { value: string; role: ChatRole; rules: MentionRules; onPick: (text: string) => void; aiEnabled?: boolean }) {
   if (!/^\s*@\w*$/.test(value)) return null;
   const typed = value.trim().slice(1).toLowerCase();
   const list = allowedCommands(role, rules).filter((c) => c.startsWith(typed));
-  if (list.length === 0) {
+  const askAi = !!aiEnabled && 'ai'.startsWith(typed);
+  if (list.length === 0 && !askAi) {
     return typed ? null : (
       <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 12, paddingHorizontal: 14, paddingBottom: 6 }}>
         No chat commands are open to you in this live.
@@ -140,6 +142,17 @@ export function MentionChips({
           <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 12 }}>{COMMAND_INFO[c].hint}</Text>
         </TouchableOpacity>
       ))}
+      {askAi && (
+        <TouchableOpacity
+          onPress={() => onPick('@ai ')}
+          accessibilityRole="button"
+          accessibilityLabel="Ask Guranda AI"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: AI_COLOR + '2e', borderWidth: 1, borderColor: AI_COLOR }}
+        >
+          <Text style={{ color: AI_COLOR, fontWeight: '900', fontSize: 13 }}>@ai</Text>
+          <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 12 }}>Ask Guranda AI</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -192,8 +205,17 @@ export function CalloutBanner({ messages }: { messages: LiveChatMessage[] }) {
 const ACCESS_ORDER: MentionAccess[] = ['EVERYONE', 'STAFF', 'HOST', 'OFF'];
 
 export function HostChatPanel({
-  roomId, messages, sendComment, startOpen,
-}: { roomId: string; messages: LiveChatMessage[]; sendComment: (t: string) => void; startOpen?: boolean }) {
+  roomId, messages, sendComment, startOpen, aiEnabled, aiThinking, notice,
+}: {
+  roomId: string;
+  messages: LiveChatMessage[];
+  sendComment: (t: string) => void;
+  startOpen?: boolean;
+  aiEnabled: boolean;
+  aiThinking: boolean;
+  /** Why the server turned something down (see useLiveSocket). */
+  notice: { text: string; nonce: number } | null;
+}) {
   const [open, setOpen] = useState(!!startOpen);
   const [tab, setTab] = useState<'all' | 'forme'>('all');
   const [draft, setDraft] = useState('');
@@ -213,6 +235,7 @@ export function HostChatPanel({
   };
 
   useEffect(() => { getMentionRules(roomId).then(setRules).catch(() => {}); }, [roomId]);
+  useEffect(() => { if (notice) setNote(notice.text); }, [notice?.nonce]);
 
   const forMe = messages.filter((m) => m.mention?.command === 'host');
   const list = (tab === 'forme' ? forMe : messages).slice(-40);
@@ -286,6 +309,8 @@ export function HostChatPanel({
             </View>
           )}
 
+          <LiveAiSwitch roomId={roomId} enabled={aiEnabled} />
+
           <ScrollView ref={scroller} style={{ maxHeight: 200 }} showsVerticalScrollIndicator={false}>
             {list.length === 0 ? (
               <Text style={{ color: 'rgba(255,255,255,0.55)', textAlign: 'center', paddingVertical: 14, fontSize: 13 }}>
@@ -293,16 +318,23 @@ export function HostChatPanel({
               </Text>
             ) : (
               list.map((m) => (
-                <View key={m.id} style={[{ flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 5, paddingHorizontal: 8, borderRadius: 10, marginBottom: 4 }, mentionBubbleStyle(m)]}>
-                  <MentionTag m={m} />
-                  <Text style={{ color: '#9fd3ff', fontWeight: '800', fontSize: 13 }}>{m.senderName} </Text>
-                  <Text style={{ color: '#FFF', fontSize: 14, flexShrink: 1 }}>{m.text}</Text>
+                <View key={m.id} style={[{ flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 5, paddingHorizontal: 8, borderRadius: 10, marginBottom: 4 }, mentionBubbleStyle(m), aiBubbleStyle(m)]}>
+                  {m.ai ? (
+                    <LiveAiMessage m={m} />
+                  ) : (
+                    <>
+                      <MentionTag m={m} />
+                      <Text style={{ color: '#9fd3ff', fontWeight: '800', fontSize: 13 }}>{m.senderName} </Text>
+                      <Text style={{ color: '#FFF', fontSize: 14, flexShrink: 1 }}>{m.text}</Text>
+                    </>
+                  )}
                 </View>
               ))
             )}
+            {aiThinking && <LiveAiThinking />}
           </ScrollView>
 
-          <MentionChips value={draft} role="host" rules={rules} onPick={pick} />
+          <MentionChips value={draft} role="host" rules={rules} onPick={pick} aiEnabled={aiEnabled} />
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <TextInput
               ref={inputRef}

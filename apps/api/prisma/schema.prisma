@@ -1046,6 +1046,8 @@ model LiveRoom {
   // Who may use each chat @command in this live: {host, mods} -> EVERYONE | STAFF | HOST | OFF.
   // @all is always host-only and is not stored. Null = defaults.
   mentionRules Json?
+  // Host's switch: viewers can ask Guranda AI with "@ai" in this live's chat.
+  aiChatEnabled Boolean @default(false)
 
   quizzes           LiveQuiz[]
   polls             LivePoll[]

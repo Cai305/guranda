@@ -626,6 +626,20 @@ export class LiveController {
     return this.liveService.revokeModerator(req.user.userId, id, userId);
   }
 
+  /** The host's switch for "@ai" in this live's chat. */
+  @UseGuards(JwtAuthGuard)
+  @Put('rooms/:id/ai')
+  async setAiChat(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { enabled?: unknown },
+  ) {
+    if (typeof body?.enabled !== 'boolean') throw new BadRequestException('enabled must be true or false');
+    const room = await this.liveService.setAiChat(id, req.user.userId, body.enabled);
+    this.liveGateway.setAiEnabled(room.roomName, body.enabled);
+    return { enabled: body.enabled };
+  }
+
   // ── Watercooler shared state + signals ──────────────────────────────────
   // State (current slide, song, offer, stock...) is written by the host or a
   // moderator and broadcast to everyone in the room.

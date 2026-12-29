@@ -28,28 +28,46 @@ export function identityOf(client: Socket): SocketIdentity | null {
   return (client.data?.identity as SocketIdentity | undefined) ?? null;
 }
 
+/** Who the handshake's login token belongs to, or null if it has none that is valid. */
+async function identify(socket: Socket, prisma: PrismaService): Promise<SocketIdentity | null> {
+  try {
+    const token = socket.handshake.auth?.token as string | undefined;
+    if (!token) return null;
+    const payload = jwt.verify<{ sub: string }>(token);
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } },
+    });
+    if (!user) return null;
+    return {
+      userId: user.id,
+      displayName: user.profile?.displayName || user.username,
+      avatarUrl: user.profile?.avatarUrl ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Namespace middleware: the connection is refused unless the handshake carries a valid login token. */
 export function attachGameSocketAuth(server: Server | Namespace, prisma: PrismaService) {
   server.use(async (socket: Socket, next: (err?: Error) => void) => {
-    try {
-      const token = socket.handshake.auth?.token as string | undefined;
-      if (!token) return next(new Error('unauthorized'));
-      const payload = jwt.verify<{ sub: string }>(token);
-      const user = await prisma.user.findUnique({
-        where: { id: payload.sub },
-        select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } },
-      });
-      if (!user) return next(new Error('unauthorized'));
-      const identity: SocketIdentity = {
-        userId: user.id,
-        displayName: user.profile?.displayName || user.username,
-        avatarUrl: user.profile?.avatarUrl ?? null,
-      };
-      socket.data.identity = identity;
-      next();
-    } catch {
-      next(new Error('unauthorized'));
-    }
+    const identity = await identify(socket, prisma);
+    if (!identity) return next(new Error('unauthorized'));
+    socket.data.identity = identity;
+    next();
+  });
+}
+
+/**
+ * For channels anyone may watch: every connection is let in, and only a valid
+ * token gives it an identity. The gateway must check identityOf() before it
+ * accepts anything the socket sends.
+ */
+export function attachOptionalSocketAuth(server: Server | Namespace, prisma: PrismaService) {
+  server.use(async (socket: Socket, next: (err?: Error) => void) => {
+    socket.data.identity = await identify(socket, prisma);
+    next();
   });
 }
 

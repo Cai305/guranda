@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import type { PublicPrompt, PromptStats } from '../data/promptApi';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../utils/api';
+import { getAuthToken } from '../services/gameSocket';
 import type { LiveSoundType } from './useLiveSound';
 
 // Real-time chat/reactions for a live room, over the same
@@ -21,6 +22,9 @@ export interface LiveChatMessage {
   gifUrl?: string;               // only when msgType === 'gif'
   // Set by the server when the message started with @host / @all / @mods.
   mention?: { command: 'host' | 'all' | 'mods'; role: 'host' | 'moderator' | 'viewer' };
+  // Set by the server on Guranda AI's replies to "@ai".
+  ai?: boolean;
+  replyTo?: { senderName: string; text: string };
 }
 
 // Payload for sending special messages (senderName/id/ts added by hook)
@@ -55,9 +59,6 @@ export interface LiveParticipant {
   username: string;
 }
 
-// roomName, my display name, and (for the moderation roster + mute/kick
-// targeting) my real userId — undefined is fine for mock/simulated rooms,
-// they just won't get a roster entry.
 export interface WcSignal {
   id: string;
   kind: string;
@@ -70,7 +71,7 @@ export interface WcSignal {
 // moderator of this room. The server verifies it and, if they really are staff,
 // adds this socket to the staff-only room that viewer signals (questions, song
 // requests, hands up) are delivered to.
-export function useLiveSocket(roomName: string | undefined, myName: string, myUserId?: string, staffToken?: string | null) {
+export function useLiveSocket(roomName: string | undefined, staffToken?: string | null) {
   const socketRef = useRef<Socket | null>(null);
   const [messages, setMessages] = useState<LiveChatMessage[]>([]);
   const [lastReaction, setLastReaction] = useState<{ emoji: string; nonce: number } | null>(null);
@@ -93,6 +94,12 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
   const staffTokenRef = useRef<string | null>(null);
   staffTokenRef.current = staffToken ?? null;
 
+  // "@ai" in this live: whether the host has it on, whether it is writing, and
+  // why the server turned down something you sent.
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiThinking, setAiThinking] = useState(false);
+  const [chatNotice, setChatNotice] = useState<{ text: string; nonce: number } | null>(null);
+
   // Audio Room State
   const [raisedHands, setRaisedHands] = useState<string[]>([]);
   const [speakers, setSpeakers] = useState<Record<string, { timerEnd: number }>>({});
@@ -105,14 +112,22 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
 
   useEffect(() => {
     if (!roomName) return;
-    const socket = io(`${API_BASE_URL}/live`);
+    // The server takes who you are from this token, never from a message.
+    const socket = io(`${API_BASE_URL}/live`, {
+      auth: (cb) => { getAuthToken().then((token) => cb(token ? { token } : {})).catch(() => cb({})); },
+    });
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      socket.emit('join_live_room', { roomName, userId: myUserId, username: myName });
+      socket.emit('join_live_room', { roomName });
       if (staffTokenRef.current) socket.emit('wc_staff_join', { roomName, token: staffTokenRef.current });
     });
     socket.on('wc_state', (state: Record<string, any>) => setWcState(state || {}));
+    socket.on('live_ai_state', (d: { enabled: boolean }) => setAiEnabled(!!d?.enabled));
+    socket.on('live_ai_thinking', (d: { thinking: boolean }) => setAiThinking(!!d?.thinking));
+    socket.on('live_chat_refused', (d: { message?: string }) => {
+      if (d?.message) setChatNotice({ text: d.message, nonce: Date.now() });
+    });
     socket.on('wc_signal', (sig: WcSignal) => setWcSignals((prev) => [...prev, sig].slice(-150)));
     socket.on('wc_staff_ok', (d: { signals?: WcSignal[] }) => { setWcStaff('ok'); setWcSignals(d?.signals ?? []); });
     socket.on('wc_staff_denied', () => setWcStaff('denied'));
@@ -173,9 +188,12 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
     });
 
     return () => {
-      socket.emit('leave_live_room', { roomName, userId: myUserId });
+      socket.emit('leave_live_room', { roomName });
       socket.disconnect();
       socketRef.current = null;
+      setAiEnabled(false);
+      setAiThinking(false);
+      setChatNotice(null);
     };
   }, [roomName]);
 
@@ -188,22 +206,16 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
   const dismissSignal = useCallback((id: string) => setWcSignals((prev) => prev.filter((x) => x.id !== id)), []);
 
   const sendMessage = useCallback((text: string) => {
-    socketRef.current?.emit('live_chat_message', { roomName, senderId: myUserId, senderName: myName, text, msgType: 'text' });
-  }, [roomName, myName, myUserId]);
+    socketRef.current?.emit('live_chat_message', { roomName, text, msgType: 'text' });
+  }, [roomName]);
 
   const sendSpecialMessage = useCallback((msg: LiveSpecialMessagePayload) => {
-    socketRef.current?.emit('live_chat_message', {
-      roomName,
-      senderId: myUserId,
-      senderName: myName,
-      text: '',
-      ...msg,
-    });
-  }, [roomName, myName, myUserId]);
+    socketRef.current?.emit('live_chat_message', { roomName, text: '', ...msg });
+  }, [roomName]);
 
   const deleteMessage = useCallback((messageId: string) => {
-    socketRef.current?.emit('delete_chat_message', { roomName, messageId, userId: myUserId });
-  }, [roomName, myUserId]);
+    socketRef.current?.emit('delete_chat_message', { roomName, messageId });
+  }, [roomName]);
 
   const sendReaction = useCallback((emoji: string) => {
     socketRef.current?.emit('live_reaction', { roomName, emoji });
@@ -233,6 +245,9 @@ export function useLiveSocket(roomName: string | undefined, myName: string, myUs
     wcSignals,
     wcStaff,
     dismissSignal,
+    aiEnabled,
+    aiThinking,
+    chatNotice,
     livePrompt,
     promptResults,
     promptStats,

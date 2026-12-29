@@ -7,6 +7,7 @@ import { ChatService } from './chat.service';
 export const CHAT_AI_NAME = 'Guranda AI';
 
 const MENTION = /(^|\s)@(ai|guranda)\b/i;
+export const mentionsAi = (content: string | null | undefined) => MENTION.test(content ?? '');
 const MAX_PER_WINDOW = 10;
 const WINDOW_MS = 10 * 60 * 1000;
 
@@ -32,7 +33,7 @@ export class ChatAiService {
   ) {}
 
   mentionsAi(content: string | null | undefined): boolean {
-    return MENTION.test(content ?? '');
+    return mentionsAi(content);
   }
 
   /** Returns why it cannot answer right now, or null if it may. */
