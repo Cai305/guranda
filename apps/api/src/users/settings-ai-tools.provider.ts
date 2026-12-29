@@ -71,8 +71,8 @@ export class SettingsAiToolsProvider implements OnModuleInit {
               ? 'No matching users found.'
               : output
                   .slice(0, 10)
-                  .map((u: any) => `@${u.username}`)
-                  .join(', '),
+                  .map((u: any) => `${u.displayName || u.username} (@${u.username}, userId ${u.userId})`)
+                  .join('\n'),
         },
       ]),
     );

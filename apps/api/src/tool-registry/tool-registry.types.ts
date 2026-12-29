@@ -40,6 +40,8 @@ export interface ToolDefinition {
   handler: (ctx: ToolContext, input: any) => Promise<any>;
   /** Human-facing summary for the approval card. Only relevant when sensitive=true. */
   describeAction?: (input: any) => string;
+  /** Like describeAction, for when naming the thing needs a lookup ("Send to Thabo", not a chat id). */
+  describeForApproval?: (ctx: ToolContext, input: any) => Promise<string>;
   /** LLM-facing tool_result text. Defaults to JSON.stringify(output). */
   describeResult?: (input: any, output: any) => string;
   /** If true, ActionExecutorService runs this without awaiting inline (see action-executor.service.ts). Not exercised by any flagship tool yet — scaffolding for future long-running tools. */

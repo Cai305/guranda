@@ -143,6 +143,8 @@ export default function ChatScreen({ route, navigation }: any) {
   const [chatShares, setChatShares] = useState<any[]>([]);
   const [shareBusy, setShareBusy] = useState(false);
   const [peerTyping, setPeerTyping] = useState(false);
+  // Someone here wrote @ai and the answer is on its way.
+  const [aiThinking, setAiThinking] = useState(false);
   const [otherReadAt, setOtherReadAt] = useState<string | null>(null);
   const [pinnedMessages, setPinnedMessages] = useState<ChatMessageDto[]>([]);
   const [showPinnedList, setShowPinnedList] = useState(false);
@@ -273,6 +275,11 @@ export default function ChatScreen({ route, navigation }: any) {
     socket.on('message_deleted', deleteHandler);
     socket.on('message_error', errorHandler);
     socket.on('user_typing', typingHandler);
+    const aiHandler = (data: { chatId: string; thinking: boolean }) => {
+      if (data.chatId === roomId) setAiThinking(data.thinking);
+    };
+    setAiThinking(false);
+    socket.on('ai_thinking', aiHandler);
     socket.on('messages_read', readHandler);
     socket.on('message_pinned', pinChangeHandler);
     socket.on('message_unpinned', pinChangeHandler);
@@ -283,6 +290,7 @@ export default function ChatScreen({ route, navigation }: any) {
       socket.off('message_deleted', deleteHandler);
       socket.off('message_error', errorHandler);
       socket.off('user_typing', typingHandler);
+      socket.off('ai_thinking', aiHandler);
       socket.off('messages_read', readHandler);
       socket.off('message_pinned', pinChangeHandler);
       socket.off('message_unpinned', pinChangeHandler);
@@ -762,6 +770,14 @@ export default function ChatScreen({ route, navigation }: any) {
     setShowVemojiPicker(false);
   };
   const chatActions = [
+    ...(roomType === 'DIRECT' || roomType === 'GROUP'
+      ? [{
+          key: 'ask-ai',
+          label: 'Ask AI',
+          renderIcon: () => <Ionicons name="sparkles" size={30} color={COLORS.secondary} />,
+          onPress: () => { closeOtherPickers(); setShowActionsTray(false); setInputText((text) => (/@ai\b/i.test(text) ? text : `@ai ${text}`)); },
+        }]
+      : []),
     {
       key: 'vemoji',
       label: 'Vemoji',
@@ -1073,8 +1089,8 @@ export default function ChatScreen({ route, navigation }: any) {
   };
 
   const renderMessage = ({ item }: { item: ChatMessageDto }) => {
-    const isMe = item.senderId === user?.userId;
     const isAi = item.isAiGenerated || item.senderId === 'bot';
+    const isMe = !isAi && item.senderId === user?.userId;
 
     if (item.deletedAt) {
       return (
@@ -1234,6 +1250,12 @@ export default function ChatScreen({ route, navigation }: any) {
           !!vemojiType && styles.vemojiBubble,
         ]}
       >
+        {item.isAiGenerated && (
+          <View style={styles.forwardedRow}>
+            <Ionicons name="sparkles" size={11} color={COLORS.secondary} />
+            <Text style={[styles.forwardedText, { color: COLORS.secondary }]}>Guranda AI</Text>
+          </View>
+        )}
         {item.isForwarded && (
           <View style={styles.forwardedRow}>
             <Ionicons name="arrow-redo-outline" size={11} color={isMe ? 'rgba(255,255,255,0.75)' : COLORS.textMuted} />
@@ -1374,6 +1396,17 @@ export default function ChatScreen({ route, navigation }: any) {
       alignSelf: 'flex-start',
       backgroundColor: COLORS.surface,
       borderBottomLeftRadius: 2,
+    },
+    aiThinkingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 6,
+    },
+    aiThinkingText: {
+      color: COLORS.textMuted,
+      fontSize: 13,
     },
     aiMessage: {
       alignSelf: 'flex-start',
@@ -1910,6 +1943,13 @@ export default function ChatScreen({ route, navigation }: any) {
             return list;
           })()}
 
+          {aiThinking && (
+            <View style={styles.aiThinkingRow}>
+              <ActivityIndicator size="small" color={COLORS.secondary} />
+              <Text style={styles.aiThinkingText}>Guranda AI is thinking…</Text>
+            </View>
+          )}
+
           {editingMessage && (
             <View style={styles.replyBar}>
               <View style={styles.replyBarAccent} />
@@ -1928,7 +1968,7 @@ export default function ChatScreen({ route, navigation }: any) {
               <View style={styles.replyBarAccent} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.replyBarSender}>
-                  Replying to {replyingTo.senderId === user?.userId ? 'yourself' : roomName}
+                  Replying to {replyingTo.isAiGenerated ? 'Guranda AI' : replyingTo.senderId === user?.userId ? 'yourself' : roomName}
                 </Text>
                 <Text style={styles.replyBarText} numberOfLines={1}>
                   {parseVemojiMessage(replyingTo.content) ? '🔥 Vemoji' : (replyingTo.content || (replyingTo.mediaUrl ? '📎 Attachment' : ''))}
@@ -2098,6 +2138,7 @@ export default function ChatScreen({ route, navigation }: any) {
             {!!actionSheetMessage &&
               (actionSheetMessage.senderId === user?.userId || actionSheetMessage.actualSenderId === user?.userId) &&
               !actionSheetMessage.mediaUrl &&
+              !actionSheetMessage.isAiGenerated &&
               !parseVemojiMessage(actionSheetMessage.content) && (
                 <TouchableOpacity
                   style={styles.actionSheetItem}

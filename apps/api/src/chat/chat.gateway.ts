@@ -10,6 +10,7 @@ import {
 import { UseGuards } from '@nestjs/common';
 import { attachGameSocketAuth } from '../common/game-socket-auth';
 import { ChatSocketGuard } from './chat-socket.guard';
+import { CHAT_AI_NAME, ChatAiService } from './chat-ai.service';
 import { Server, Socket } from 'socket.io';
 import { PrismaService } from '../prisma.service';
 import { ChatService } from './chat.service';
@@ -83,6 +84,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     private callService: CallService,
     private notifications: NotificationsService,
     private blocks: BlocksService,
+    private chatAi: ChatAiService,
   ) {}
 
   // No valid login token, no connection.
@@ -304,51 +306,57 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
   ): Promise<void> {
     try {
-      // 1. Save message via the shared ChatService (same path the
-      // chat.sendMessage AI tool uses)
-      const savedMessage = await this.chatService.sendMessage(
-        dto.senderId,
-        dto.chatId,
-        dto.content,
-        dto.mediaUrl,
-        dto.replyToId,
-      );
-
-      const responseDto: ChatMessageDto = {
-        id: savedMessage.id,
-        chatId: savedMessage.chatId,
-        senderId: savedMessage.senderId,
-        content: savedMessage.content,
-        mediaUrl: savedMessage.mediaUrl || undefined,
-        replyToId: savedMessage.replyToId || undefined,
-        replyTo: savedMessage.replyTo,
-        createdAt: savedMessage.createdAt,
-      };
-
-      // 2. Broadcast to everyone in the room
-      this.server.to(dto.chatId).emit('new_message', responseDto);
-
-      // 3. Push-notify the other members — covers the case where their
-      // socket missed the broadcast (backgrounded/disconnected), and gives
-      // Vemoji-only messages (raw content is just "vemoji:fire") readable
-      // notification text instead of the encoded string. Uses
-      // savedMessage.senderId (the DISPLAY sender), not dto.senderId (the
-      // real caller) — when a delegate sent this, dto.senderId is their own
-      // id, which is never a ChatMember of this chat and must never be the
-      // name shown in the notification (that would out the delegate to the
-      // chat's other participant).
-      this.notifyChatMembers(
-        dto.chatId,
-        savedMessage.senderId,
-        dto.content,
-        dto.mediaUrl,
-      ).catch((e) => console.error('Failed to push-notify chat members:', e));
+      const saved = await this.sendAndDeliver(dto.senderId, dto.chatId, dto.content, dto.mediaUrl, dto.replyToId);
+      if (this.chatAi.mentionsAi(dto.content)) {
+        // Not awaited: the message is already delivered; the answer follows.
+        void this.answerInChat(client, saved);
+      }
     } catch (e: any) {
       console.error('Failed to save message:', e);
       client.emit('message_error', {
         chatId: dto.chatId,
         message: e?.message || 'Failed to send message',
       });
+    }
+  }
+
+  /** Saves a message and gets it to everyone: live, and by push for anyone away. */
+  async sendAndDeliver(
+    callerId: string,
+    chatId: string,
+    content: string,
+    mediaUrl?: string,
+    replyToId?: string,
+  ) {
+    const saved = await this.chatService.sendMessage(callerId, chatId, content, mediaUrl, replyToId);
+    this.broadcastNewMessage(chatId, saved);
+    // saved.senderId, not callerId: a delegate sends as the chat's owner and
+    // must never be named in a notification.
+    this.notifyChatMembers(chatId, saved.senderId, content, mediaUrl).catch((e) =>
+      console.error('Failed to push-notify chat members:', e),
+    );
+    return saved;
+  }
+
+  private async answerInChat(client: Socket, question: { id: string; chatId: string; senderId: string; content: string }) {
+    const { chatId, senderId: userId } = question;
+    this.server.to(chatId).emit('ai_thinking', { chatId, thinking: true });
+    try {
+      const reply = await this.chatAi.reply(userId, chatId, question.id);
+      if (!reply) return;
+      // Quoted, so it's clear which question it answers in a busy chat.
+      const senderName = await this.chatService.getDisplayName(userId);
+      this.broadcastNewMessage(chatId, {
+        ...reply,
+        replyTo: { id: question.id, senderId: userId, senderName, content: question.content },
+      });
+      this.notifyChatMembers(chatId, userId, reply.content, undefined, CHAT_AI_NAME).catch((e) =>
+        console.error('Failed to push-notify chat members:', e),
+      );
+    } catch (e: any) {
+      client.emit('message_error', { chatId, message: e.message });
+    } finally {
+      this.server.to(chatId).emit('ai_thinking', { chatId, thinking: false });
     }
   }
 
@@ -403,7 +411,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
    */
   broadcastNewMessage(chatId: string, message: {
     id: string; chatId: string; senderId: string; content: string;
-    mediaUrl?: string | null; replyToId?: string | null; replyTo?: any; createdAt: Date;
+    mediaUrl?: string | null; replyToId?: string | null; replyTo?: any; createdAt: Date; isAiGenerated?: boolean;
   }) {
     const responseDto: ChatMessageDto = {
       id: message.id,
@@ -414,6 +422,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       replyToId: message.replyToId || undefined,
       replyTo: message.replyTo,
       createdAt: message.createdAt,
+      isAiGenerated: message.isAiGenerated,
     };
     this.server.to(chatId).emit('new_message', responseDto);
   }
@@ -423,6 +432,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     senderId: string,
     content: string,
     mediaUrl?: string,
+    asName?: string,
   ) {
     const [members, delegates, senderName] = await Promise.all([
       this.chatService.getMembersForNotification(chatId, senderId),
@@ -432,7 +442,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       // concrete fix for "messages should connect directly with my device"
       // for the shared-chat case.
       this.chatService.getDelegatesForNotification(chatId, senderId),
-      this.chatService.getDisplayName(senderId),
+      asName ?? this.chatService.getDisplayName(senderId),
     ]);
     if (members.length === 0 && delegates.length === 0) return;
 

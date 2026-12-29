@@ -91,6 +91,7 @@ export class ActionExecutorService {
           toolName: tool.name,
           input,
           summary:
+            (await tool.describeForApproval?.({ userId }, input).catch(() => undefined)) ??
             (await this.connections.describe(userId, tool.name, input)) ??
             tool.describeAction?.(input) ??
             `${tool.name}(${JSON.stringify(input)})`,

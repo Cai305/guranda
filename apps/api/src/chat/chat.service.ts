@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { UsersService } from '../users/users.service';
 import { BlocksService } from '../blocks/blocks.service';
+import { messageText } from './message-text';
 import { AchievementsService } from '../achievements/achievements.service';
 
 @Injectable()
@@ -384,6 +385,65 @@ export class ChatService {
     throw new ForbiddenException('You do not have access to this chat');
   }
 
+  /** What a chat is called for this user: the other person for a direct chat. */
+  async getTitle(chatId: string, userId: string): Promise<string> {
+    const chat = await this.prisma.chat.findUnique({ where: { id: chatId }, include: { members: true } });
+    if (!chat) return 'that chat';
+    if (chat.type !== 'DIRECT') return chat.name || 'the group';
+    const other = chat.members.find((m) => m.userId !== userId);
+    return other ? this.getDisplayName(other.userId) : 'that chat';
+  }
+
+  /** Chats with their last message, newest first — for the assistant. */
+  async getInbox(userId: string, query?: string) {
+    const needle = query?.trim().toLowerCase();
+    const chats = (await this.getUserChats(userId))
+      .filter((c) => !needle || (c.name ?? '').toLowerCase().includes(needle))
+      .slice(0, 15);
+    return Promise.all(
+      chats.map(async (c) => {
+        const last = await this.prisma.message.findFirst({
+          where: { chatId: c.id, deletedAt: null },
+          orderBy: { createdAt: 'desc' },
+        });
+        return {
+          id: c.id,
+          name: c.name,
+          type: c.type,
+          unreadCount: c.unreadCount,
+          last: last && {
+            sender: await this.senderName(last, userId),
+            text: messageText(last),
+            at: last.createdAt,
+          },
+        };
+      }),
+    );
+  }
+
+  /** The latest messages as text. Does not mark them read: the user hasn't opened the chat. */
+  async getTranscript(chatId: string, userId: string, limit = 30) {
+    await this.assertCanRead(chatId, userId);
+    const messages = await this.prisma.message.findMany({
+      where: { chatId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    const names = new Map<string, string>();
+    for (const id of new Set(messages.map((m) => m.senderId))) names.set(id, await this.getDisplayName(id));
+    return messages.reverse().map((m) => ({
+      sender: m.isAiGenerated ? 'Guranda AI' : names.get(m.senderId)!,
+      mine: !m.isAiGenerated && m.senderId === userId,
+      text: messageText(m),
+      at: m.createdAt,
+    }));
+  }
+
+  private async senderName(m: { senderId: string; isAiGenerated: boolean }, userId: string) {
+    if (m.isAiGenerated) return 'Guranda AI';
+    return m.senderId === userId ? 'You' : this.getDisplayName(m.senderId);
+  }
+
   /** Throws unless this user may see the chat: community member, chat member or delegate. */
   async assertCanRead(chatId: string, callerId: string) {
     await this.assertCanAccessChannel(chatId, callerId);
@@ -419,6 +479,7 @@ export class ChatService {
         replyTo: {
           select: {
             id: true,
+            isAiGenerated: true,
             senderId: true,
             content: true,
             mediaUrl: true,
@@ -456,8 +517,10 @@ export class ChatService {
       replyTo: replyTo
         ? {
             id: replyTo.id,
-            senderId: replyTo.senderId,
-            senderName: replyTo.sender.profile?.displayName || replyTo.sender.username,
+            senderId: replyTo.isAiGenerated ? 'guranda-ai' : replyTo.senderId,
+            senderName: replyTo.isAiGenerated
+              ? 'Guranda AI'
+              : replyTo.sender.profile?.displayName || replyTo.sender.username,
             content: replyTo.content,
             mediaUrl: replyTo.mediaUrl || undefined,
           }
@@ -512,6 +575,7 @@ export class ChatService {
         replyTo: {
           select: {
             id: true,
+            isAiGenerated: true,
             senderId: true,
             content: true,
             mediaUrl: true,
@@ -559,6 +623,8 @@ export class ChatService {
     const message = await this.prisma.message.findUnique({ where: { id: messageId } });
     if (!message || message.deletedAt) throw new BadRequestException('Message not found');
     await this.assertCanModifyMessage(message, callerId, 'canUpdateMessages');
+    const original = await this.prisma.message.findUnique({ where: { id: messageId }, select: { isAiGenerated: true } });
+    if (original?.isAiGenerated) throw new ForbiddenException("The AI's replies can't be edited");
     const updated = await this.prisma.message.update({
       where: { id: messageId },
       data: { content: newContent, editedAt: new Date() },
@@ -566,6 +632,7 @@ export class ChatService {
         replyTo: {
           select: {
             id: true,
+            isAiGenerated: true,
             senderId: true,
             content: true,
             mediaUrl: true,
