@@ -396,6 +396,22 @@ export default function ProfileScreen({ navigation }: any) {
       marginTop: 6,
       textAlign: 'center',
     },
+    cardButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: 'stretch',
+      gap: 8,
+      marginTop: SPACING.md,
+      paddingVertical: 12,
+      borderRadius: 999,
+      backgroundColor: '#FFFFFF',
+    },
+    cardButtonText: {
+      color: '#1E1036',
+      fontSize: 14,
+      fontWeight: '800',
+    },
     sectionLabel: {
       ...TYPOGRAPHY.label,
       fontSize: 11,
@@ -622,6 +638,15 @@ export default function ProfileScreen({ navigation }: any) {
               </Text>
             </View>
           )}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('BusinessCard')}
+            accessibilityRole="button"
+            style={styles.cardButton}
+          >
+            <Ionicons name="qr-code-outline" size={18} color="#1E1036" />
+            <Text style={styles.cardButtonText}>Share my business card</Text>
+          </TouchableOpacity>
         </LinearGradient>
 
         {/* ===== Pillars ===== */}

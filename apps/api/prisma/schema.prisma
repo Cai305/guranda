@@ -55,6 +55,7 @@ model User {
   seriesOwned                  Series[]                   @relation("seriesOwned")
   seriesFollows                SeriesFollow[]
   profile                      UserProfile?
+  businessCard                 BusinessCard?
   wallet                       Wallet?
   depositRequests              DepositRequest[]
   paymentRequestsMade          PaymentRequest[]           @relation("paymentRequestsMade")
@@ -253,6 +254,26 @@ model User {
   // Phase 7 — Franchise tenancy. Rows where I hold (possibly-revoked) staff
   // access on someone else's franchise-location Username — see FranchiseStaff.
   franchiseStaffMemberships    FranchiseStaff[]           @relation("franchiseStaffMemberships")
+}
+
+// A person's shareable business card. Nothing here is copied from the account:
+// only what its owner typed, and it is public only while isPublic is on.
+model BusinessCard {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  headline  String?
+  company   String?
+  phone     String?
+  email     String?
+  website   String?
+  location  String?
+  links     Json     @default("[]")
+  theme     String   @default("violet")
+  isPublic  Boolean  @default(false)
+  views     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model UserProfile {

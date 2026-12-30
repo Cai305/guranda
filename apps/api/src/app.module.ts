@@ -74,6 +74,7 @@ import { IntelligenceModule } from './intelligence/intelligence.module';
 import { EditorModule } from './editor/editor.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { ProfileModule } from './profile/profile.module';
+import { BusinessCardModule } from './business-card/business-card.module';
 import { TrendingModule } from './trending/trending.module';
 import { BusinessInsightsModule } from './business-insights/business-insights.module';
 import { CampaignsModule } from './campaigns/campaigns.module';
@@ -181,6 +182,7 @@ import { AutomationGatewayModule } from './automation-gateway/automation-gateway
     IntelligenceModule,
     AssistantModule,
     ProfileModule,
+    BusinessCardModule,
     TrendingModule,
     BusinessInsightsModule,
     FranchisesModule,

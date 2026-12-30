@@ -25,6 +25,8 @@ services:
     depends_on:
       - n8n
     environment:
+      # Business card links (/u/<name>) live on the app's own address.
+      PUBLIC_CARD_BASE: https://app.watercoolerhub.co.za
       N8N_CONNECTIONS_WEBHOOK_URL: http://guranda-n8n:5678/webhook/guranda-connections
       N8N_GATEWAY_KEY_FILE: /key/gateway-key
       N8N_GATEWAY_KEY_HEADER: x-gateway-key
@@ -99,7 +101,9 @@ services:
     image: guranda-web:latest
     restart: unless-stopped
     networks:
-      - coolify
+      # Internal too, so business card pages can be fetched from the API.
+      internal: {}
+      coolify: {}
     labels:
       - traefik.enable=true
       - traefik.docker.network=coolify

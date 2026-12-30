@@ -22,6 +22,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
 import { formatLastSeen } from '../utils/format';
 import { encodeProfileCard } from '../components/cards/ProfileMiniCard';
+import { getCard } from '../data/businessCardApi';
 import LeagueCard from '../components/profile/LeagueCard';
 
 interface RelationshipInfo {
@@ -70,6 +71,13 @@ export default function UserProfileScreen({ route, navigation }: any) {
 
   // Share Profile sheet
   const [showShareSheet, setShowShareSheet] = useState(false);
+  // Their public business card, if they have one: a link anyone can open.
+  const [cardUrl, setCardUrl] = useState<string | null>(null);
+  const cardOwner: string | undefined = profile?.username || initialUsername;
+  useEffect(() => {
+    if (!showShareSheet || !cardOwner) return;
+    getCard(cardOwner).then((c) => setCardUrl(c.url)).catch(() => setCardUrl(null));
+  }, [showShareSheet, cardOwner]);
   const [showQr, setShowQr] = useState(false);
   const [showChatPicker, setShowChatPicker] = useState(false);
   const [shareChats, setShareChats] = useState<any[]>([]);
@@ -188,7 +196,7 @@ export default function UserProfileScreen({ route, navigation }: any) {
   // screen. Opening it navigates here to VIEW the profile, unlike add/...
   // which jumps straight into a chat.
   const shareUsername = profile?.username || initialUsername || '';
-  const profileLink = `lifeos://profile/${shareUsername}?uid=${userId}`;
+  const profileLink = cardUrl ?? `lifeos://profile/${shareUsername}?uid=${userId}`;
 
   const handleCopyLink = async () => {
     await Clipboard.setStringAsync(profileLink);
@@ -933,6 +941,12 @@ export default function UserProfileScreen({ route, navigation }: any) {
                 <Text style={styles.sharePreviewLink} numberOfLines={1}>@{shareUsername}</Text>
               </View>
             </View>
+            {(!!cardUrl || userId === me?.userId) && (
+              <TouchableOpacity style={styles.trayItem} onPress={() => { setShowShareSheet(false); navigation.navigate('BusinessCard', { username: shareUsername }); }}>
+                <Ionicons name="card-outline" size={20} color={COLORS.primary} />
+                <Text style={styles.trayItemText}>{userId === me?.userId ? 'My Business Card' : 'View Business Card'}</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.trayItem} onPress={handleCopyLink}>
               <Ionicons name="link-outline" size={20} color={COLORS.primary} />
               <Text style={styles.trayItemText}>Copy Profile Link</Text>

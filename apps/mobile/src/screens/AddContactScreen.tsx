@@ -146,6 +146,14 @@ export default function AddContactScreen({ route, navigation }: any) {
     // Prevent multiple scans
     if (startingChat) return;
 
+    // A business card's QR code is its web address: open the card here.
+    const cardMatch = data.match(/^https?:\/\/[^/]+\/u\/([^/?#]+)\/?$/);
+    if (cardMatch) {
+      setShowScanner(false);
+      navigation.navigate('BusinessCard', { username: decodeURIComponent(cardMatch[1]) });
+      return;
+    }
+
     // Accept new Guranda links plus legacy MXit2 QR codes
     const prefixes = ['lifeos://add/', 'https://lifeos.app/add/', 'mxit2://add/', 'https://mxit2.app/add/'];
     const match = prefixes.find(p => data.startsWith(p));

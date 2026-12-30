@@ -7,6 +7,8 @@ export interface ProfileCardData {
   username: string;
   displayName: string | null;
   avatarUrl: string | null;
+  /** Sent as a business card: opens the card instead of the profile. */
+  card?: boolean;
 }
 
 export const PROFILE_CARD_TAG = '__profileCard';
@@ -64,11 +66,13 @@ export default function ProfileMiniCard({ profile, navigation }: { profile: Prof
       />
       <View style={styles.info}>
         <Text style={styles.name} numberOfLines={1}>{profile.displayName || profile.username}</Text>
-        <Text style={styles.username} numberOfLines={1}>@{profile.username}</Text>
+        <Text style={styles.username} numberOfLines={1}>{profile.card ? 'Business card' : `@${profile.username}`}</Text>
       </View>
       <TouchableOpacity
         style={styles.viewBtn}
-        onPress={() => navigation?.navigate('UserProfile', { userId: profile.userId, username: profile.username, avatarUrl: profile.avatarUrl })}
+        onPress={() => (profile.card
+          ? navigation?.navigate('BusinessCard', { username: profile.username })
+          : navigation?.navigate('UserProfile', { userId: profile.userId, username: profile.username, avatarUrl: profile.avatarUrl }))}
       >
         <Text style={styles.viewBtnText}>View</Text>
       </TouchableOpacity>
