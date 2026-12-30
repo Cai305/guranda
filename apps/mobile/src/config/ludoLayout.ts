@@ -38,6 +38,8 @@ export interface LudoLayout {
   armAngleDeg: number[];         // per-seat arm angle (star layout only)
   sectorDeg: number;
   grid?: GridData;               // present only for the classic 4-corner board
+  cellSize?: number;             // star boards: side of one track square
+  yardRadius?: number;           // star boards: radius of a yard
 }
 
 // ---- Classic 4-corner board data (15×15 grid, 0-based cells) ----
@@ -149,40 +151,47 @@ function squarePoint(center: Point, angleDeg: number, half: number): Point {
   return { x: center.x + scale * dx, y: center.y + scale * dy };
 }
 
+/** A point on the square track, `fraction` of a lap clockwise from the top middle. */
+function trackPoint(center: Point, half: number, fraction: number): Point {
+  const d = ((((fraction % 1) + 1) % 1) * 8 + 1) % 8; // in half-sides, from the top-left corner
+  const side = Math.floor(d / 2);
+  const along = (d - side * 2 - 1) * half;
+  const x = side === 0 ? along : side === 1 ? half : side === 2 ? -along : -half;
+  const y = side === 0 ? -half : side === 1 ? along : side === 2 ? half : -along;
+  return { x: center.x + x, y: center.y + y };
+}
+
 function computeStarLayout(corners: number, size: number): LudoLayout {
   const center: Point = { x: size / 2, y: size / 2 };
-  const boardHalf = size * 0.33;
+  const boardHalf = size * 0.455;
   const trackLength = corners * STEPS_PER_ARM;
-  const anglePerSquare = 360 / trackLength;
   const sectorDeg = 360 / corners;
-  const sectorOffset = sectorDeg / 2;
+  // Squares are evenly spaced round the edge, so none overlap.
+  const cellSize = Math.min(14, (boardHalf * 8) / trackLength - 0.9);
 
-  const ringSquares: Point[] = [];
-  for (let i = 0; i < trackLength; i++) {
-    const angleDeg = -90 + i * anglePerSquare;
-    ringSquares.push(squarePoint(center, angleDeg, boardHalf));
-  }
+  const ringSquares: Point[] = Array.from({ length: trackLength }, (_, i) => trackPoint(center, boardHalf, i / trackLength));
 
-  const homeStretch: Point[][] = [];
-  const homeBase: Point[][] = [];
+  // A seat's home run turns inward at the square just before its entry.
+  const turns = Array.from({ length: corners }, (_, s) => ringSquares[(s * STEPS_PER_ARM - 1 + trackLength) % trackLength]);
+  const armAngleDeg = turns.map((p) => (Math.atan2(p.y - center.y, p.x - center.x) * 180) / Math.PI);
+  const homeStretch = turns.map((turn) =>
+    Array.from({ length: HOME_STRETCH_LEN }, (_, k) => {
+      const t = 1 - (k + 1) / (HOME_STRETCH_LEN + 1);
+      return { x: center.x + (turn.x - center.x) * t, y: center.y + (turn.y - center.y) * t };
+    }),
+  );
+
+  // Round yards sit inside the track, between one home run and the next.
+  const yardDistance = boardHalf * (corners > 6 ? 0.72 : 0.69);
+  const yardRadius = Math.min(42, yardDistance * Math.sin((sectorDeg * Math.PI) / 360) - 10);
   const yardCenter: Point[] = [];
-  const armAngleDeg: number[] = [];
-
+  const homeBase: Point[][] = [];
   for (let s = 0; s < corners; s++) {
-    const armAngle = -90 + s * sectorDeg;
-    armAngleDeg.push(armAngle);
-
-    const stretch: Point[] = [];
-    for (let k = 0; k < HOME_STRETCH_LEN; k++) {
-      const half = boardHalf * (1 - (k + 1) / (HOME_STRETCH_LEN + 1));
-      stretch.push(squarePoint(center, armAngle, half));
-    }
-    homeStretch.push(stretch);
-
-    const yardAngle = armAngle + sectorOffset;
-    const yc = squarePoint(center, yardAngle, boardHalf * 1.5);
+    const gap = (armAngleDeg[(s + 1) % corners] - armAngleDeg[s] + 360) % 360;
+    const angle = ((armAngleDeg[s] + gap / 2) * Math.PI) / 180;
+    const yc = { x: center.x + yardDistance * Math.cos(angle), y: center.y + yardDistance * Math.sin(angle) };
     yardCenter.push(yc);
-    const off = size * 0.032;
+    const off = yardRadius * 0.4;
     homeBase.push([
       { x: yc.x - off, y: yc.y - off },
       { x: yc.x + off, y: yc.y - off },
@@ -191,7 +200,7 @@ function computeStarLayout(corners: number, size: number): LudoLayout {
     ]);
   }
 
-  return { size, center, boardHalf, trackLength, ringSquares, homeStretch, homeBase, yardCenter, armAngleDeg, sectorDeg };
+  return { size, center, boardHalf, trackLength, ringSquares, homeStretch, homeBase, yardCenter, armAngleDeg, sectorDeg, cellSize, yardRadius };
 }
 
 export function computeLudoLayout(corners: number, size = 360): LudoLayout {
@@ -289,9 +298,12 @@ export function safeSquareIndices(corners: number, trackLength: number): number[
 
 // Pinwheel wedge for the star layout's center hub.
 export function centerWedgePoints(layout: LudoLayout, seat: number, hubRadius: number): string {
-  const angle = layout.armAngleDeg[seat];
-  const half = layout.sectorDeg / 2;
-  const p1 = squarePoint(layout.center, angle - half, hubRadius);
-  const p2 = squarePoint(layout.center, angle + half, hubRadius);
+  // Each wedge runs from halfway to the previous arm to halfway to the next.
+  const arms = layout.armAngleDeg;
+  const angle = arms[seat];
+  const before = (angle - arms[(seat - 1 + arms.length) % arms.length] + 360) % 360;
+  const after = (arms[(seat + 1) % arms.length] - angle + 360) % 360;
+  const p1 = squarePoint(layout.center, angle - before / 2, hubRadius);
+  const p2 = squarePoint(layout.center, angle + after / 2, hubRadius);
   return `${layout.center.x},${layout.center.y} ${p1.x},${p1.y} ${p2.x},${p2.y}`;
 }

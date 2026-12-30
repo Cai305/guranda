@@ -1,329 +1,317 @@
-import React, { useMemo, useRef, useEffect } from 'react';
-import { View, StyleSheet, Animated } from 'react-native';
-import Svg, { Rect, Circle, Polygon, Text as SvgText } from 'react-native-svg';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import {
-  SEAT_COLORS,
-  globalSquareOf,
-  finishSteps as finishStepsFor,
-  trackLength as trackLengthFor,
+  LudoAction, LudoVariant, finishSteps, globalSquareOf, pathBetween, trackLength,
 } from '@mxit2/types';
-import {
-  computeLudoLayout, computeTokenPoints, entrySquareIndices, starSquareIndices, centerWedgePoints,
-  TokenPoint,
-} from '../config/ludoLayout';
+import { computeLudoLayout, LudoLayout, Point } from '../config/ludoLayout';
+import BoardArt from './ludo/BoardArt';
+import Pawn, { PAWN_FOOT, PAWN_RATIO } from './ludo/Pawn';
+import { NATIVE_DRIVER, SEAT_TONES } from './ludo/ludoStyle';
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+/** How long a pawn takes over each square. */
+export const STEP_MS = 135;
+const CAPTURE_MS = 420;
+const SLIDE_MS = 300;
 
 interface Props {
+  /** Width and height in points. */
+  size: number;
   corners: number;
+  variant: LudoVariant;
   tokens: number[][];
   currentSeat: number;
-  mySeat: number | null;
-  selectableTokenIndices: number[]; // token indices of `currentSeat` that can legally move right now
-  hiddenSeats?: number[];           // seats with no player (e.g. unused corners in 1v1) — their tokens aren't drawn
+  /** Token indices of the current seat that the player may tap. */
+  selectable: number[];
+  hiddenSeats: number[];
+  action: LudoAction | null;
+  /** Quarter turns clockwise, so the player's own yard sits bottom-left. */
+  rotation: number;
   onSelectToken: (tokenIndex: number) => void;
+  onHop: (kind: 'hop' | 'arrow') => void;
 }
 
-const FRAME_DARK = '#4A2A16';
-const FRAME_WOOD = '#6B4226';
-const CELL_STROKE = 'rgba(40, 40, 40, 0.45)';
-const STAR_CELL_BG = '#D8DADD';
-const STAR_GLYPH = '#8E939B';
+function turnPoint(p: Point, size: number, quarters: number): Point {
+  let { x, y } = p;
+  for (let i = 0; i < ((quarters % 4) + 4) % 4; i++) [x, y] = [size - y, x];
+  return { x, y };
+}
 
-function TokenCoin({ tp, color, selectable, onPress }: {
-  tp: TokenPoint; color: string; selectable: boolean; onPress?: () => void;
+/** Where a seat's finished tokens rest: inside its own home triangle. */
+function homePoint(layout: LudoLayout, seat: number): Point {
+  if (layout.grid) {
+    const pts = layout.grid.centerTriangles[seat].split(' ').map((p) => p.split(',').map(Number));
+    return {
+      x: pts.reduce((s, p) => s + p[0], 0) / pts.length,
+      y: pts.reduce((s, p) => s + p[1], 0) / pts.length,
+    };
+  }
+  // Star boards: the last step of the run is inside the seat's wedge of the hub.
+  return layout.homeStretch[seat][layout.homeStretch[seat].length - 1];
+}
+
+interface Placed extends Point {
+  scale: number;
+}
+
+function Sprite({
+  seat, index, steps, target, pointOf, cell, corners, action, selectable, onPress, onHop,
+}: {
+  seat: number;
+  index: number;
+  steps: number;
+  target: Placed;
+  pointOf: (step: number) => Point;
+  cell: number;
+  corners: number;
+  action: LudoAction | null;
+  selectable: boolean;
+  onPress: () => void;
+  onHop: (kind: 'hop' | 'arrow') => void;
 }) {
-  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const pos = useRef(new Animated.ValueXY({ x: target.x, y: target.y })).current;
+  const scale = useRef(new Animated.Value(target.scale)).current;
+  const lift = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  const before = useRef({ steps, cell });
+  const sounds = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
-    if (selectable) {
-      const loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, { toValue: 1, duration: 420, useNativeDriver: false }),
-          Animated.timing(pulseAnim, { toValue: 0, duration: 420, useNativeDriver: false }),
+    const prev = before.current;
+    before.current = { steps, cell };
+    const glide = (to: Point, duration: number) =>
+      Animated.timing(pos, { toValue: to, duration, easing: Easing.inOut(Easing.quad), useNativeDriver: NATIVE_DRIVER });
+    const settle = () => [
+      Animated.spring(pos, { toValue: { x: target.x, y: target.y }, speed: 20, bounciness: 5, useNativeDriver: NATIVE_DRIVER }),
+      Animated.timing(scale, { toValue: target.scale, duration: 160, useNativeDriver: NATIVE_DRIVER }),
+    ];
+
+    // The board was resized: just be in the right place.
+    if (prev.cell !== cell) {
+      pos.setValue({ x: target.x, y: target.y });
+      scale.setValue(target.scale);
+      return;
+    }
+
+    let run: Animated.CompositeAnimation;
+    const walking =
+      prev.steps !== steps && action?.type === 'move' && action.seat === seat &&
+      action.tokenIndex === index && action.from === prev.steps && action.to === steps;
+
+    if (walking) {
+      const path = pathBetween(prev.steps, action!.arrowFrom ?? steps, corners);
+      const moves: Animated.CompositeAnimation[] = path.map((step) =>
+        Animated.parallel([
+          glide(pointOf(step), STEP_MS),
+          Animated.sequence([
+            Animated.timing(lift, { toValue: -cell * 0.55, duration: STEP_MS / 2, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
+            Animated.timing(lift, { toValue: 0, duration: STEP_MS / 2, easing: Easing.in(Easing.quad), useNativeDriver: NATIVE_DRIVER }),
+          ]),
         ]),
       );
-      loop.start();
-      return () => loop.stop();
+      path.forEach((_, i) => sounds.current.push(setTimeout(() => onHop('hop'), i * STEP_MS + 40)));
+      if (action!.arrowFrom !== undefined) {
+        sounds.current.push(setTimeout(() => onHop('arrow'), path.length * STEP_MS));
+        moves.push(glide(pointOf(steps), SLIDE_MS));
+      }
+      run = Animated.sequence([...moves, Animated.parallel(settle())]);
+    } else if (steps === -1 && prev.steps >= 0 && action?.type === 'move') {
+      // Captured: wait for the attacker to arrive, then fly back to the yard.
+      const wait = pathBetween(action.from!, action.arrowFrom ?? action.to!, corners).length * STEP_MS;
+      run = Animated.sequence([Animated.delay(wait), glide(target, CAPTURE_MS), Animated.parallel(settle())]);
+    } else {
+      run = Animated.parallel(settle());
     }
-    pulseAnim.setValue(0);
+    run.start();
+    return () => {
+      run.stop();
+      sounds.current.forEach(clearTimeout);
+      sounds.current = [];
+    };
+  }, [steps, target.x, target.y, target.scale, cell]);
+
+  useEffect(() => {
+    if (!selectable) { pulse.setValue(0); return; }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 380, useNativeDriver: NATIVE_DRIVER }),
+        Animated.timing(pulse, { toValue: 0, duration: 380, useNativeDriver: NATIVE_DRIVER }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
   }, [selectable]);
 
-  const r = 8.5;
-  const ringStroke = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 3.5] });
-  const ringOpacity = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1.0] });
+  const width = cell * 1.18;
+  const height = width * PAWN_RATIO;
+  const ring = cell * 1.12;
 
   return (
-    <>
-      <Circle cx={tp.x} cy={tp.y + 1} r={r + 1.5} fill="rgba(0,0,0,0.3)" />
-      {/* Outer ring is the token's own team color (not a universal gold),
-          so red tokens ring red, blue tokens ring blue, etc. */}
-      <AnimatedCircle
-        cx={tp.x} cy={tp.y} r={r + 1.5}
-        fill={color}
-        stroke={selectable ? '#FFFFFF' : 'rgba(0,0,0,0.35)'}
-        strokeWidth={selectable ? ringStroke : 1}
-        opacity={selectable ? ringOpacity : 1}
-      />
-      <Circle cx={tp.x} cy={tp.y} r={r - 1} fill="#FFFFFF" />
-      <Circle cx={tp.x} cy={tp.y} r={r - 3.2} fill={color} onPress={onPress} />
-      {/* Dice-pip face — a small die glyph on the token, a classic/generic
-          Ludo marking (not a crown) drawn as plain shapes so it's exact on
-          every platform. */}
-      <Rect x={tp.x - 3.2} y={tp.y - 3.2} width={6.4} height={6.4} rx={1.5} fill="#FFFFFF" onPress={onPress} />
-      <Circle cx={tp.x} cy={tp.y} r={1.15} fill={color} onPress={onPress} />
-    </>
+    <Animated.View
+      style={{
+        position: 'absolute',
+        left: -width / 2,
+        top: -height * PAWN_FOOT,
+        width,
+        height,
+        zIndex: (selectable ? 2000 : 0) + Math.round(target.y),
+        pointerEvents: selectable ? 'auto' : 'none',
+        transform: [{ translateX: pos.x }, { translateY: pos.y }],
+      }}
+    >
+      {selectable && (
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: (width - ring) / 2,
+            top: height * PAWN_FOOT - ring / 2,
+            width: ring,
+            height: ring,
+            borderRadius: ring / 2,
+            borderWidth: 3,
+            borderColor: '#2B1360',
+            backgroundColor: `${SEAT_TONES[seat].base}77`,
+            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] }),
+            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.25] }) }],
+          }}
+        />
+      )}
+      <Animated.View
+        style={{
+          transform: [
+            { translateY: Animated.add(lift, pulse.interpolate({ inputRange: [0, 1], outputRange: [0, -cell * 0.18] })) },
+            { scale },
+          ],
+        }}
+      >
+        <Pressable
+          onPress={onPress}
+          disabled={!selectable}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={selectable ? `Move token ${index + 1}` : undefined}
+        >
+          <Pawn seat={seat} width={width} />
+        </Pressable>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+/** A soft glow that breathes over the yard of whoever's turn it is. */
+function TurnGlow({ left, top, width, seat, radius }: { left: number; top: number; width: number; seat: number; radius: number }) {
+  const glow = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glow, { toValue: 1, duration: 650, useNativeDriver: NATIVE_DRIVER }),
+        Animated.timing(glow, { toValue: 0, duration: 650, useNativeDriver: NATIVE_DRIVER }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, []);
+  return (
+    <Animated.View
+      key={seat}
+      style={{
+        position: 'absolute', left, top, width, height: width, borderRadius: radius,
+        borderWidth: 4, borderColor: '#FFFFFF', opacity: glow, pointerEvents: 'none',
+      }}
+    />
   );
 }
 
 export default function LudoBoard({
-  corners, tokens, currentSeat, mySeat, selectableTokenIndices, hiddenSeats = [], onSelectToken,
+  size, corners, variant, tokens, currentSeat, selectable, hiddenSeats, action, rotation, onSelectToken, onHop,
 }: Props) {
   const layout = useMemo(() => computeLudoLayout(corners), [corners]);
-  const trackLength = trackLengthFor(corners);
-  const finish = finishStepsFor(corners);
-  const entrySquares = useMemo(() => entrySquareIndices(corners, trackLength), [corners, trackLength]);
-  const starSquares = useMemo(() => new Set(starSquareIndices(corners, trackLength)), [corners, trackLength]);
-  const colors = SEAT_COLORS.slice(0, corners);
+  const unit = size / layout.size;
+  const quarters = layout.grid ? rotation : 0;
+  const cell = (layout.grid ? layout.grid.cell : 15) * unit;
+  const len = trackLength(corners);
+  const finish = finishSteps(corners);
 
-  const tokenPoints = useMemo(
-    () => computeTokenPoints(layout, tokens, corners, globalSquareOf, finish)
-      .filter(tp => !hiddenSeats.includes(tp.seat)),
-    [layout, tokens, corners, finish, hiddenSeats],
-  );
+  const pointOf = (seat: number, index: number, step: number): Point => {
+    let p: Point;
+    if (step < 0) p = layout.homeBase[seat][index];
+    else if (step < len) p = layout.ringSquares[globalSquareOf(seat, step, corners)!];
+    else if (step >= finish) p = homePoint(layout, seat);
+    else p = layout.homeStretch[seat][step - len] ?? homePoint(layout, seat);
+    const turned = turnPoint(p, layout.size, quarters);
+    return { x: turned.x * unit, y: turned.y * unit };
+  };
 
-  const canSelectMine = mySeat === currentSeat && selectableTokenIndices.length > 0;
-
-  const renderTokens = () => tokenPoints.map(tp => {
-    const selectable = canSelectMine && tp.seat === currentSeat && selectableTokenIndices.includes(tp.tokenIndex);
-    return (
-      <TokenCoin
-        key={`token-${tp.seat}-${tp.tokenIndex}`}
-        tp={tp}
-        color={colors[tp.seat]}
-        selectable={selectable}
-        onPress={selectable ? () => onSelectToken(tp.tokenIndex) : undefined}
-      />
-    );
-  });
-
-  // ================= Classic 15×15 board (1v1 / 2v2) =================
-  if (layout.grid) {
-    const g = layout.grid;
-    const cellRect = (c: number, r: number) => ({
-      x: g.pad + c * g.cell,
-      y: g.pad + r * g.cell,
-      width: g.cell,
-      height: g.cell,
+  // Tokens sharing a square are made smaller and fanned out so all can be seen.
+  const groups = new Map<string, string[]>();
+  const keyOf = (seat: number, index: number, step: number) =>
+    step < 0 ? `yard-${seat}-${index}`
+    : step >= finish ? `home-${seat}`
+    : step < len ? `ring-${globalSquareOf(seat, step, corners)}`
+    : `run-${seat}-${step}`;
+  tokens.forEach((list, seat) => {
+    if (hiddenSeats.includes(seat)) return;
+    list.forEach((step, index) => {
+      const key = keyOf(seat, index, step);
+      groups.set(key, [...(groups.get(key) ?? []), `${seat}-${index}`]);
     });
+  });
+  const FAN = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.5], [0, 1.5], [-1.5, 0], [1.5, 0]];
 
-    return (
-      <View style={styles.wrapper}>
-        <Svg width="100%" height="100%" viewBox={`0 0 ${layout.size} ${layout.size}`}>
-          {/* Wooden frame */}
-          <Rect x={0} y={0} width={layout.size} height={layout.size} rx={12} fill={FRAME_DARK} />
-          <Rect x={g.pad * 0.35} y={g.pad * 0.35} width={layout.size - g.pad * 0.7} height={layout.size - g.pad * 0.7} rx={9} fill={FRAME_WOOD} />
-          {/* Board face */}
-          <Rect x={g.pad} y={g.pad} width={g.cell * 15} height={g.cell * 15} fill="#FFFFFF" />
-
-          {/* Yards — full 6×6 colored quadrants with a darker rounded inner panel */}
-          {g.yardOrigins.map(([c, r], seat) => {
-            const x = g.pad + c * g.cell, y = g.pad + r * g.cell, w = g.cell * 6;
-            const inset = g.cell * 0.75;
-            return (
-              <React.Fragment key={`yard-${seat}`}>
-                <Rect x={x} y={y} width={w} height={w} fill={colors[seat]} />
-                <Rect x={x + inset} y={y + inset} width={w - inset * 2} height={w - inset * 2} rx={g.cell * 0.6} fill={colors[seat]} />
-                <Rect x={x + inset} y={y + inset} width={w - inset * 2} height={w - inset * 2} rx={g.cell * 0.6} fill="rgba(0,0,0,0.18)" />
-              </React.Fragment>
-            );
-          })}
-
-          {/* Home columns (colored) */}
-          {g.stretchCells.map((cells, seat) =>
-            cells.map(([c, r], i) => (
-              <Rect key={`stretch-${seat}-${i}`} {...cellRect(c, r)} fill={colors[seat]} stroke={CELL_STROKE} strokeWidth={0.8} />
-            )),
-          )}
-
-          {/* Path cells */}
-          {g.ringCells.map(([c, r], i) => (
-            <Rect
-              key={`ring-${i}`}
-              {...cellRect(c, r)}
-              fill={starSquares.has(i) ? STAR_CELL_BG : '#FFFFFF'}
-              stroke={CELL_STROKE}
-              strokeWidth={0.8}
-            />
-          ))}
-
-          {/* Grey stars on the mid-arm safe squares */}
-          {Array.from(starSquares).map(i => {
-            const p = layout.ringSquares[i];
-            return (
-              <SvgText key={`star-${i}`} x={p.x} y={p.y + g.cell * 0.24} fontSize={g.cell * 0.72} fill={STAR_GLYPH} textAnchor="middle">★</SvgText>
-            );
-          })}
-
-          {/* Colored entry badges (globe squares) */}
-          {entrySquares.map((i, seat) => {
-            const p = layout.ringSquares[i];
-            return (
-              <React.Fragment key={`entry-${seat}`}>
-                <Circle cx={p.x} cy={p.y} r={g.cell * 0.36} fill={colors[seat]} stroke="#FFF" strokeWidth={1.4} />
-                <Circle cx={p.x} cy={p.y} r={g.cell * 0.2} fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth={1} />
-              </React.Fragment>
-            );
-          })}
-
-          {/* Center: four home triangles */}
-          {g.centerTriangles.map((points, seat) => (
-            <Polygon key={`tri-${seat}`} points={points} fill={colors[seat]} stroke={CELL_STROKE} strokeWidth={0.8} />
-          ))}
-
-          {/* Token dock slots inside each yard panel */}
-          {layout.homeBase.map((slots, seat) =>
-            slots.map((slot, i) => (
-              <Circle
-                key={`dock-${seat}-${i}`}
-                cx={slot.x}
-                cy={slot.y}
-                r={g.cell * 0.42}
-                fill="rgba(255,255,255,0.25)"
-                stroke="rgba(255,255,255,0.6)"
-                strokeWidth={1.2}
-              />
-            )),
-          )}
-
-          {renderTokens()}
-        </Svg>
-      </View>
-    );
-  }
-
-  // ================= Generalized star board (6/8 corners) =================
-  const hubRadius = layout.size * 0.05;
-  const CELL_SIZE = 13;
-  const YARD_SIZE = 72;
-  const YARD_INSET = 52;
+  const yard = (() => {
+    const g = layout.grid;
+    if (!g) {
+      const c = layout.yardCenter[currentSeat];
+      const r = layout.yardRadius ?? 0;
+      return c && { left: (c.x - r) * unit, top: (c.y - r) * unit, width: r * 2 * unit, radius: r * unit };
+    }
+    const [col, row] = g.yardOrigins[currentSeat];
+    const centre = turnPoint({ x: g.pad + (col + 3) * g.cell, y: g.pad + (row + 3) * g.cell }, layout.size, quarters);
+    const w = g.cell * 6 - 2;
+    return { left: (centre.x - w / 2) * unit, top: (centre.y - w / 2) * unit, width: w * unit, radius: g.cell * 0.7 * unit };
+  })();
 
   return (
-    <View style={styles.wrapper}>
-      <Svg width="100%" height="100%" viewBox={`0 0 ${layout.size} ${layout.size}`}>
-        <Rect
-          x={layout.center.x - layout.boardHalf - 42}
-          y={layout.center.y - layout.boardHalf - 42}
-          width={(layout.boardHalf + 42) * 2}
-          height={(layout.boardHalf + 42) * 2}
-          rx={20}
-          fill={FRAME_DARK}
-        />
-        <Rect
-          x={layout.center.x - layout.boardHalf - 26}
-          y={layout.center.y - layout.boardHalf - 26}
-          width={(layout.boardHalf + 26) * 2}
-          height={(layout.boardHalf + 26) * 2}
-          rx={14}
-          fill="#FFFFFF"
-        />
-
-        {Array.from({ length: corners }, (_, seat) => (
-          <Polygon
-            key={`wedge-${seat}`}
-            points={centerWedgePoints(layout, seat, hubRadius)}
-            fill={colors[seat]}
-          />
-        ))}
-        <Circle cx={layout.center.x} cy={layout.center.y} r={hubRadius * 0.3} fill="#FFFFFF" />
-
-        {layout.homeStretch.map((cells, seat) =>
-          cells.map((p, i) => (
-            <Rect
-              key={`stretch-${seat}-${i}`}
-              x={p.x - CELL_SIZE / 2}
-              y={p.y - CELL_SIZE / 2}
-              width={CELL_SIZE}
-              height={CELL_SIZE}
-              fill={colors[seat]}
-              stroke={CELL_STROKE}
-              strokeWidth={0.6}
-            />
-          )),
-        )}
-
-        {layout.ringSquares.map((p, i) => (
-          <Rect
-            key={`ring-${i}`}
-            x={p.x - CELL_SIZE / 2}
-            y={p.y - CELL_SIZE / 2}
-            width={CELL_SIZE}
-            height={CELL_SIZE}
-            fill={starSquares.has(i) ? STAR_CELL_BG : '#FFFFFF'}
-            stroke={CELL_STROKE}
-            strokeWidth={0.7}
-          />
-        ))}
-        {Array.from(starSquares).map(i => {
-          const p = layout.ringSquares[i];
-          return <SvgText key={`star-${i}`} x={p.x} y={p.y + 3} fontSize={9} fill={STAR_GLYPH} textAnchor="middle">★</SvgText>;
-        })}
-        {entrySquares.map((i, seat) => {
-          const p = layout.ringSquares[i];
-          return (
-            <Circle key={`entry-${seat}`} cx={p.x} cy={p.y} r={4.2} fill={colors[seat]} stroke="#FFF" strokeWidth={1.2} />
-          );
-        })}
-
-        {layout.yardCenter.map((yc, seat) => (
-          <React.Fragment key={`yard-${seat}`}>
-            <Rect
-              x={yc.x - YARD_SIZE / 2}
-              y={yc.y - YARD_SIZE / 2}
-              width={YARD_SIZE}
-              height={YARD_SIZE}
-              rx={12}
-              fill={colors[seat]}
-            />
-            <Rect
-              x={yc.x - YARD_INSET / 2}
-              y={yc.y - YARD_INSET / 2}
-              width={YARD_INSET}
-              height={YARD_INSET}
-              rx={10}
-              fill={colors[seat]}
-            />
-            <Rect
-              x={yc.x - YARD_INSET / 2}
-              y={yc.y - YARD_INSET / 2}
-              width={YARD_INSET}
-              height={YARD_INSET}
-              rx={10}
-              fill="rgba(0,0,0,0.18)"
-            />
-            {layout.homeBase[seat].map((slot, i) => (
-              <Circle
-                key={`dock-${seat}-${i}`}
-                cx={slot.x}
-                cy={slot.y}
-                r={10}
-                fill="none"
-                stroke="rgba(255,255,255,0.55)"
-                strokeWidth={1.6}
+    <View style={[styles.board, { width: size, height: size }]}>
+      <BoardArt layout={layout} corners={corners} variant={variant} rotation={quarters} />
+      {yard && <TurnGlow {...yard} seat={currentSeat} />}
+      <View style={[StyleSheet.absoluteFill, { pointerEvents: 'box-none' }]}>
+        {tokens.map((list, seat) =>
+          hiddenSeats.includes(seat) ? null : list.map((steps, index) => {
+            const mates = groups.get(keyOf(seat, index, steps))!;
+            const at = mates.indexOf(`${seat}-${index}`);
+            const point = pointOf(seat, index, steps);
+            const spread = mates.length > 1 ? cell * 0.27 : 0;
+            const target: Placed = {
+              x: point.x + FAN[at % FAN.length][0] * spread,
+              y: point.y + FAN[at % FAN.length][1] * spread,
+              scale: mates.length > 1 ? 0.8 : 1,
+            };
+            return (
+              <Sprite
+                key={`${seat}-${index}`}
+                seat={seat}
+                index={index}
+                steps={steps}
+                target={target}
+                pointOf={(step) => pointOf(seat, index, step)}
+                cell={cell}
+                corners={corners}
+                action={action}
+                selectable={seat === currentSeat && selectable.includes(index)}
+                onPress={() => onSelectToken(index)}
+                onHop={onHop}
               />
-            ))}
-          </React.Fragment>
-        ))}
-
-        {renderTokens()}
-      </Svg>
+            );
+          }),
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    width: '100%',
-    aspectRatio: 1,
+  board: {
+    borderRadius: 20,
+    boxShadow: '0px 10px 30px rgba(5,0,40,0.55)',
   },
 });

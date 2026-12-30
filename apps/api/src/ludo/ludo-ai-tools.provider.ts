@@ -2,25 +2,14 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { defineTools } from '../tool-registry/define-tools';
 import { LudoService } from './ludo.service';
-
-const SEAT_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: {
-      userId: { type: 'string' },
-      displayName: { type: 'string' },
-      isAI: { type: 'boolean' },
-    },
-    required: ['displayName', 'isAI'],
-  },
-};
+import { PrismaService } from '../prisma.service';
 
 @Injectable()
 export class LudoAiToolsProvider implements OnModuleInit {
   constructor(
     private registry: ToolRegistryService,
     private ludo: LudoService,
+    private prisma: PrismaService,
   ) {}
 
   onModuleInit() {
@@ -56,17 +45,22 @@ export class LudoAiToolsProvider implements OnModuleInit {
         {
           name: 'create',
           description:
-            'Create a new Ludo game with the given mode (e.g. 1v1, 2v2, 4-player) and seats.',
+            'Start a Ludo game against the computer for the user. Modes: 1v1, ffa4 (four players), 2v2 (team up), 2v2v2, 4v4, 1v5. Variants: classic, quick, master, arrow.',
           inputSchema: {
             type: 'object',
-            properties: { mode: { type: 'string' }, players: SEAT_SCHEMA },
-            required: ['mode', 'players'],
+            properties: { mode: { type: 'string' }, variant: { type: 'string' } },
+            required: ['mode'],
           },
           permissionKey: 'ludo.play',
           sensitive: false,
           defaultGranted: true,
-          handler: (ctx, input) =>
-            this.ludo.createGame(input.mode, input.players, ctx.userId),
+          handler: async (ctx, input) => {
+            const profile = await this.prisma.userProfile.findUnique({ where: { userId: ctx.userId } });
+            return this.ludo.startAIGame(
+              { mode: input.mode, variant: input.variant },
+              { userId: ctx.userId, displayName: profile?.displayName || 'You', avatarUrl: profile?.avatarUrl },
+            );
+          },
           describeResult: () => 'Ludo game created.',
         },
         {

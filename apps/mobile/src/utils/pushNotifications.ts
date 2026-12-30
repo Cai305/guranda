@@ -62,6 +62,8 @@ export function registerNotificationResponseHandler(): void {
     const data = response.notification.request.content.data as Record<string, unknown> | undefined;
     if (data?.type === 'mcp_pending_action') {
       navigate('McpApprovals', { pendingActionId: data.pendingActionId });
+    } else if (data?.type === 'ludo.invite') {
+      navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code: data.code }, initial: false } });
     }
   });
 }

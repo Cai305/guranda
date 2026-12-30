@@ -52,6 +52,7 @@ const TYPE_ICON: Record<string, string> = {
   'marketplace.auction_won': 'pricetag-outline',
   'marketplace.item_sold': 'cash-outline',
   'chess.invite': 'game-controller-outline',
+  'ludo.invite': 'dice-outline',
   'chess.resigned': 'flag-outline',
   'chess.rematch_offer': 'refresh-outline',
   'tournament.round_result': 'ribbon-outline',
@@ -93,6 +94,14 @@ export default function NotificationsScreen({ navigation }: any) {
 
   const hasUnread = items.some(n => !n.readAt);
 
+  const open = (item: Notification) => {
+    if (!item.readAt) markRead(item.id);
+    const code = (item as { data?: { code?: string } }).data?.code;
+    if (item.type === 'ludo.invite' && code) {
+      navigation.navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code }, initial: false } });
+    }
+  };
+
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING }) => ({
     root: { flex: 1, backgroundColor: COLORS.background },
     header: {
@@ -130,7 +139,7 @@ export default function NotificationsScreen({ navigation }: any) {
   const renderItem = ({ item }: { item: Notification }) => {
     const isUnread = !item.readAt;
     return (
-      <TouchableOpacity style={styles.row} activeOpacity={0.7} onPress={() => isUnread && markRead(item.id)}>
+      <TouchableOpacity style={styles.row} activeOpacity={0.7} onPress={() => open(item)}>
         <View>
           <View style={styles.iconWrap}>
             <Ionicons name={(TYPE_ICON[item.type] || DEFAULT_ICON) as any} size={18} color={COLORS.primary} />

@@ -7,14 +7,15 @@ import {
   OnGatewayDisconnect,
   OnGatewayInit,
 } from '@nestjs/websockets';
-import { UseGuards } from '@nestjs/common';
+import { HttpException, UseGuards } from '@nestjs/common';
+import { Server, Socket } from 'socket.io';
 import { GameSocketGuard, attachGameSocketAuth } from '../common/game-socket-auth';
 import { PrismaService } from '../prisma.service';
-import { Server, Socket } from 'socket.io';
-import { LudoService } from './ludo.service';
-import { LudoMode } from '@mxit2/types';
+import { LudoPlayer, LudoService, LudoSettings } from './ludo.service';
 
-const AI_STEP_DELAY_MS = 700;
+/** `userId`, `displayName` and `avatarUrl` are stamped on by GameSocketGuard from the login token. */
+type Signed<T = object> = T & LudoPlayer;
+type InGame<T = object> = Signed<T & { gameId: string }>;
 
 @WebSocketGateway({
   cors: { origin: '*' },
@@ -25,162 +26,144 @@ export class LudoGateway implements OnGatewayInit, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
-  private aiRunning = new Set<string>();
-
-  constructor(private readonly ludoService: LudoService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly ludo: LudoService,
+    private readonly prisma: PrismaService,
+  ) {}
 
   afterInit(server: Server) {
     attachGameSocketAuth(server, this.prisma);
+    this.ludo.onUpdate((game) => this.server.to(game.id).emit('game_updated', game));
   }
 
-
   handleDisconnect(client: Socket) {
-    this.ludoService.removeFromQueue(client.id);
+    this.ludo.removeFromQueue(client.id);
+  }
+
+  /** Runs an action and tells the caller why if it can't be done. */
+  private async attempt(client: Socket, work: () => Promise<unknown>) {
+    try {
+      await work();
+    } catch (error) {
+      const message = error instanceof HttpException ? error.message : 'That did not work. Try again.';
+      if (!(error instanceof HttpException)) console.error('Ludo:', error);
+      client.emit('ludo_error', { message });
+    }
+  }
+
+  private player(data: LudoPlayer): LudoPlayer {
+    return { userId: data.userId, displayName: data.displayName, avatarUrl: data.avatarUrl };
   }
 
   @SubscribeMessage('join_queue')
-  async handleJoinQueue(
-    @MessageBody()
-    data: { mode: LudoMode; userId: string; displayName: string },
-    @ConnectedSocket() client: Socket,
-  ) {
-    const result = this.ludoService.joinQueue(
-      data.mode,
-      data.userId,
-      data.displayName,
-      client.id,
-    );
-    if (result.matchFound) {
-      const game = await this.ludoService.createGame(
-        data.mode,
-        result.players.map((p) => ({
-          userId: p.userId,
-          displayName: p.displayName,
-          isAI: false,
-        })),
-        result.players[0].userId,
-      );
-      result.players.forEach((p) => {
-        this.server.to(p.socketId).emit('match_found', { gameId: game.id });
-      });
-    }
+  async handleJoinQueue(@MessageBody() data: Signed<LudoSettings>, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      const match = await this.ludo.joinQueue(data, this.player(data), client.id);
+      if (!match) return;
+      for (const socketId of match.socketIds) {
+        this.server.to(socketId).emit('match_found', { gameId: match.game.id });
+      }
+    });
   }
 
   @SubscribeMessage('leave_queue')
   handleLeaveQueue(@ConnectedSocket() client: Socket) {
-    this.ludoService.removeFromQueue(client.id);
+    this.ludo.removeFromQueue(client.id);
   }
 
   @SubscribeMessage('start_ai_game')
-  async handleStartAIGame(
-    @MessageBody()
-    data: { mode: LudoMode; userId: string; displayName: string },
-    @ConnectedSocket() client: Socket,
-  ) {
-    const game = await this.ludoService.startAIGame(
-      data.mode,
-      data.userId,
-      data.displayName,
-    );
-    client.emit('game_created', { gameId: game.id });
+  async handleStartAIGame(@MessageBody() data: Signed<LudoSettings>, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      const game = await this.ludo.startAIGame(data, this.player(data));
+      client.emit('game_created', { gameId: game.id });
+    });
+  }
+
+  @SubscribeMessage('create_room')
+  async handleCreateRoom(@MessageBody() data: Signed<LudoSettings>, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      const game = await this.ludo.createRoom(data, this.player(data));
+      client.emit('game_created', { gameId: game.id });
+    });
+  }
+
+  @SubscribeMessage('join_room')
+  async handleJoinRoom(@MessageBody() data: Signed<{ code: string }>, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      const game = await this.ludo.joinRoom(data.code, this.player(data));
+      client.emit('game_created', { gameId: game.id });
+    });
   }
 
   @SubscribeMessage('join_game')
-  handleJoinGame(
-    @MessageBody() data: { gameId: string },
-    @ConnectedSocket() client: Socket,
-  ) {
-    client.join(data.gameId);
+  async handleJoinGame(@MessageBody() data: InGame, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      await client.join(data.gameId);
+      const game = await this.ludo.getGame(data.gameId);
+      if (game) client.emit('game_updated', game);
+      await this.ludo.ensureRunning(data.gameId);
+    });
+  }
+
+  @SubscribeMessage('start_room')
+  async handleStartRoom(@MessageBody() data: InGame, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, () => this.ludo.startRoom(data.gameId, data.userId));
+  }
+
+  @SubscribeMessage('leave_game')
+  async handleLeaveGame(@MessageBody() data: InGame, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, () => this.ludo.leave(data.gameId, data.userId));
   }
 
   @SubscribeMessage('roll_dice')
-  async handleRollDice(
-    @MessageBody() data: { gameId: string; userId: string },
-    @ConnectedSocket() client: Socket,
-  ) {
-    const game = await this.ludoService.rollDice(data.gameId, data.userId);
-    if (!game) {
-      client.emit('invalid_action', { reason: 'roll' });
-      return;
-    }
-    this.server.to(data.gameId).emit('game_updated', game);
-    this.maybeRunAI(data.gameId);
+  async handleRollDice(@MessageBody() data: InGame, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      if (!(await this.ludo.rollDice(data.gameId, data.userId))) {
+        client.emit('invalid_action', { reason: 'roll' });
+      }
+    });
   }
 
   @SubscribeMessage('move_token')
   async handleMoveToken(
-    @MessageBody() data: { gameId: string; userId: string; tokenIndex: number },
+    @MessageBody() data: InGame<{ tokenIndex: number }>,
     @ConnectedSocket() client: Socket,
   ) {
-    const game = await this.ludoService.moveToken(
-      data.gameId,
-      data.userId,
-      data.tokenIndex,
-    );
-    if (!game) {
-      client.emit('invalid_action', { reason: 'move' });
-      return;
-    }
-    this.server.to(data.gameId).emit('game_updated', game);
-    this.maybeRunAI(data.gameId);
-  }
-
-  // ── In-game quick reactions & chat ────────────────────────────────────────
-  // Deliberately ephemeral (no DB persistence) — a live reaction/chat burst
-  // between two people already sharing a game room, same spirit as the
-  // roll/move events above. A player who reconnects mid-game just won't see
-  // history before they joined, which is an acceptable tradeoff for what
-  // this is (a lightweight in-match aside, not a real conversation thread —
-  // apps/api/src/chat is the real persisted messaging system).
-  @SubscribeMessage('send_emoji')
-  handleSendEmoji(
-    @MessageBody() data: { gameId: string; userId: string; emoji: string },
-  ) {
-    this.server.to(data.gameId).emit('emoji_received', {
-      userId: data.userId,
-      emoji: data.emoji,
+    await this.attempt(client, async () => {
+      if (!(await this.ludo.moveToken(data.gameId, data.userId, data.tokenIndex))) {
+        client.emit('invalid_action', { reason: 'move' });
+      }
     });
   }
 
+  @SubscribeMessage('rematch')
+  async handleRematch(@MessageBody() data: InGame, @ConnectedSocket() client: Socket) {
+    await this.attempt(client, async () => {
+      const state = await this.ludo.rematch(data.gameId, data.userId);
+      if (!state) return;
+      if (state.gameId) this.server.to(data.gameId).emit('rematch_ready', { gameId: state.gameId });
+      else this.server.to(data.gameId).emit('rematch_state', state);
+    });
+  }
+
+  // Reactions and table chat are not stored: they belong to the match being
+  // played. Only the people at the table may send them; anyone watching sees them.
+
+  @SubscribeMessage('send_emoji')
+  async handleSendEmoji(@MessageBody() data: InGame<{ emoji: string }>) {
+    const emoji = String(data.emoji || '').slice(0, 8);
+    if (!emoji || !(await this.ludo.isPlayer(data.gameId, data.userId))) return;
+    this.server.to(data.gameId).emit('emoji_received', { userId: data.userId, emoji });
+  }
+
   @SubscribeMessage('send_chat')
-  handleSendChat(
-    @MessageBody() data: { gameId: string; userId: string; displayName: string; text: string },
-  ) {
-    const text = (data.text || '').trim().slice(0, 200);
-    if (!text) return;
+  async handleSendChat(@MessageBody() data: InGame<{ text: string }>) {
+    const text = String(data.text || '').trim().slice(0, 200);
+    if (!text || !(await this.ludo.isPlayer(data.gameId, data.userId))) return;
     this.server.to(data.gameId).emit('chat_received', {
       userId: data.userId,
       displayName: data.displayName,
       text,
     });
-  }
-
-  // Repeatedly plays AI turns (with a short delay between each, so
-  // spectating humans can actually see it happen) until control
-  // returns to a human seat or the game ends.
-  private async maybeRunAI(gameId: string) {
-    if (this.aiRunning.has(gameId)) return;
-
-    let game = await this.ludoService.getGame(gameId);
-    if (!game || game.status !== 'active') return;
-    const seat = (game.seats as any[])[game.currentSeat];
-    if (!seat.isAI) return;
-
-    this.aiRunning.add(gameId);
-    try {
-      while (
-        game &&
-        game.status === 'active' &&
-        (game.seats as any[])[game.currentSeat].isAI
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, AI_STEP_DELAY_MS));
-        const updated = await this.ludoService.playAITurn(gameId);
-        if (!updated) break;
-        game = updated;
-        this.server.to(gameId).emit('game_updated', game);
-      }
-    } finally {
-      this.aiRunning.delete(gameId);
-    }
   }
 }

@@ -1,4 +1,4 @@
-import type { LudoMode } from './ludoRules';
+import type { LudoMode, LudoVariant } from './ludoRules';
 export * from './ludoRules';
 export * from './morabarabaRules';
 export * from './turboRacingRules';
@@ -543,21 +543,88 @@ export interface LudoSeatDto {
   userId: string | null;
   isAI: boolean;
   displayName: string;
+  avatarUrl?: string | null;
+  diceSkin?: string;
+  /** The player left or stopped responding; the computer finishes their tokens. */
+  forfeited?: boolean;
+}
+
+/** What just happened, so every screen can animate the same thing. */
+export interface LudoAction {
+  seq: number;
+  type: 'start' | 'roll' | 'move' | 'left' | 'finish';
+  seat: number;
+  dice?: number;
+  /** The roll could not be used. */
+  passed?: 'no_moves' | 'three_sixes';
+  tokenIndex?: number;
+  from?: number;
+  to?: number;
+  arrowFrom?: number;
+  captured?: { seat: number; token: number; from: number }[];
+  extraTurn?: 'six' | 'capture' | 'home';
+  /** Played by the computer because the clock ran out. */
+  auto?: boolean;
+}
+
+export interface LudoReward {
+  coins: number;
+  xp: number;
+  place: number;
 }
 
 export interface LudoGameDto {
   id: string;
   mode: LudoMode;
+  variant: LudoVariant;
   seats: LudoSeatDto[];
   tokens: number[][];
   currentSeat: number;
   diceValue: number | null;
   consecutiveSixes: number;
-  status: 'active' | 'finished';
+  status: 'waiting' | 'active' | 'finished' | 'cancelled';
   winnerTeam: number | null;
+  /** Team indexes in finishing order. */
+  ranking: number[];
+  captures: number[];
+  entryFee: number;
+  roomCode: string | null;
+  turnDeadline: string | null;
+  missedTurns: number[];
+  lastAction: LudoAction | null;
+  rewards: Record<string, LudoReward> | null;
+  seq: number;
+  /** The server's clock when it sent this, so countdowns ignore phone clock drift. */
+  serverNow?: number;
   createdById: string;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface LudoProfileDto {
+  userId: string;
+  coins: number;
+  xp: number;
+  played: number;
+  wins: number;
+  captures: number;
+  winStreak: number;
+  bestStreak: number;
+  diceSkin: string;
+  ownedSkins: string[];
+  dailyStreak: number;
+  dailyAvailable: boolean;
+  dailyAmount: number;
+}
+
+export interface LudoLeaderRow {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  wins: number;
+  played: number;
+  xp: number;
+  coins: number;
 }
 
 export interface LudoRollPayload {

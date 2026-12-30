@@ -100,6 +100,7 @@ model User {
   storeApps                    StoreApp[]
   liveRooms                    LiveRoom[]
   ludoGames                    LudoGame[]
+  ludoProfile                  LudoProfile?
   driverProfile                DriverProfile?
   ridesAsRider                 Ride[]                     @relation("ridesAsRider")
   ridesAsDriver                Ride[]                     @relation("ridesAsDriver")
@@ -1314,12 +1315,47 @@ model LudoGame {
   currentSeat      Int      @default(0)
   diceValue        Int?
   consecutiveSixes Int      @default(0)
-  status           String   @default("active") // 'active' | 'finished'
+  status           String   @default("active") // 'waiting' | 'active' | 'finished' | 'cancelled'
   winnerTeam       Int?
+  variant          String   @default("classic") // 'classic' | 'quick' | 'master' | 'arrow'
+  ranking          Json     @default("[]") // team indexes in finishing order
+  captures         Json     @default("[]") // captures made, per seat
+  missedTurns      Json     @default("[]") // timed-out actions in a row, per seat
+  entryFee         Int      @default(0) // Ludo coins, never wallet money
+  roomCode         String?  // private rooms: what friends type to join
+  turnDeadline     DateTime?
+  lastAction       Json?    // what just happened, so clients can animate it
+  rewards          Json?    // { userId: { coins, xp, place } } once the match ends
+  seq              Int      @default(0)
   createdById      String
   createdBy        User     @relation(fields: [createdById], references: [id])
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+
+  @@index([roomCode])
+  @@index([status, updatedAt])
+}
+
+// Ludo progress. Coins are play money: earned in game, never bought, cashed
+// out or connected to the wallet.
+model LudoProfile {
+  userId      String    @id
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coins       Int       @default(1000)
+  xp          Int       @default(0)
+  played      Int       @default(0)
+  wins        Int       @default(0)
+  captures    Int       @default(0)
+  winStreak   Int       @default(0)
+  bestStreak  Int       @default(0)
+  diceSkin    String    @default("ivory")
+  ownedSkins  String[]  @default(["ivory"])
+  dailyStreak Int       @default(0)
+  lastDailyAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([wins])
 }
 
 // 8-Ball Pool: physics runs client-side (deterministic, no randomness), so
