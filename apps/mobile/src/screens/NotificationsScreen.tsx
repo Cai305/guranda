@@ -34,6 +34,9 @@ function timeAgo(iso: string): string {
 const TYPE_ICON: Record<string, string> = {
   'relationship.request': 'heart-outline',
   'relationship.request_accepted': 'heart-outline',
+  'relationship.ended': 'heart-dislike-outline',
+  'couples.daily_answered': 'chatbubble-ellipses-outline',
+  'couples.nudge': 'heart',
   'friend.request': 'person-add-outline',
   'friend.request_accepted': 'people-outline',
   'chat.message': 'chatbubble-outline',
@@ -120,6 +123,8 @@ export default function NotificationsScreen({ navigation }: any) {
       if (data.pollId) openBallot(navigation, 'PollDetail', { pollId: data.pollId });
       else if (data.electionId) openBallot(navigation, 'ElectionDetail', { electionId: data.electionId });
       else openBallot(navigation, 'StructureDetail', { structureId: data.structureId });
+    } else if (item.type.startsWith('relationship.') || item.type.startsWith('couples.')) {
+      navigation.navigate('CouplesHub');
     } else if (item.type === 'ride.booked') {
       navigation.navigate('Main', { screen: 'Life', params: { screen: 'Ride', initial: false } });
     }

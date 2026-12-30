@@ -4464,6 +4464,16 @@ model Relationship {
   spicyOptInA Boolean    @default(false)
   spicyOptInB Boolean    @default(false)
 
+  // The partner shows on a public profile only while both leave this on.
+  showOnProfileA Boolean   @default(true)
+  showOnProfileB Boolean   @default(true)
+  // When each of them last sent "thinking of you", to stop it being spammed.
+  nudgedAAt      DateTime?
+  nudgedBAt      DateTime?
+  endedAt        DateTime?
+
+  dailyAnswers CoupleDailyAnswer[]
+
   completions CoupleChallengeCompletion[]
   promptsSeen CouplePromptSeen[]
 
@@ -4510,6 +4520,20 @@ model CoupleChallengeCompletion {
 // opt-in (Relationship.spicyOptInA/B) plus a verified 18+ dateOfBirth for
 // both partners, checked server-side on every draw.
 // ============================================================
+
+// The daily question: one answer each, per day.
+model CoupleDailyAnswer {
+  id             String       @id @default(uuid())
+  relationshipId String
+  relationship   Relationship @relation(fields: [relationshipId], references: [id], onDelete: Cascade)
+  userId         String
+  day            DateTime     @db.Date
+  question       String
+  answer         String
+  createdAt      DateTime     @default(now())
+
+  @@unique([relationshipId, day, userId])
+}
 
 enum CouplePromptType {
   TRUTH

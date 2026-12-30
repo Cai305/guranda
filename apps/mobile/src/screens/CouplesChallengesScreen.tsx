@@ -18,7 +18,8 @@ export default function CouplesChallengesScreen({ navigation }: any) {
 
   const load = useCallback(() => {
     setLoading(true);
-    fetchApi('/couples/challenges')
+    // Never from the 5-minute cache: a level just finished has to show as done.
+    fetchApi('/couples/challenges', { headers: { 'Cache-Control': 'no-cache' } })
       .then((r) => (r.ok ? r.json() : null))
       .then(setData)
       .catch(() => {})
@@ -116,7 +117,7 @@ export default function CouplesChallengesScreen({ navigation }: any) {
         </View>
         <View style={{ padding: SPACING.xl, alignItems: 'center' }}>
           <Text style={{ color: COLORS.textMuted, textAlign: 'center' }}>
-            Link up with a partner from Edit Profile to unlock Couples Challenges.
+            Link up with a partner from Profile, then Relationship, to unlock Couples Challenges.
           </Text>
         </View>
       </SafeAreaView>

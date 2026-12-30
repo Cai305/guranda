@@ -256,7 +256,12 @@ export class ChatController {
   ) {
     const ownerId = req.user.userId;
     if (!delegateId) throw new BadRequestException('Missing delegateId');
-    return this.chatService.unshareChat(ownerId, chatId, delegateId);
+    const result = await this.chatService.unshareChat(ownerId, chatId, delegateId);
+    // Stop live delivery now, not at their next reconnect.
+    if (!(await this.chatService.isMember(chatId, delegateId))) {
+      this.chatGateway.leaveUserSockets(delegateId, chatId);
+    }
+    return result;
   }
 
   @Get(':id/shares')

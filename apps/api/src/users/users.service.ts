@@ -603,7 +603,8 @@ export class UsersService {
         userB: { select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } } },
       },
     });
-    if (!relationship) return null;
+    // Either of them can keep the two of them off public profiles.
+    if (!relationship || !relationship.showOnProfileA || !relationship.showOnProfileB) return null;
 
     const partnerUser = relationship.userAId === userId ? relationship.userB : relationship.userA;
     return {

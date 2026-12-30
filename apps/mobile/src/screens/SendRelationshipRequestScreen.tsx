@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
+import { forgetRelationshipCache } from '../data/relationshipApi';
 
 interface UserResult {
   userId: string;
@@ -59,7 +60,14 @@ export default function SendRelationshipRequestScreen({ route, navigation }: any
         const data = await res.json().catch(() => null);
         throw new Error(data?.message || 'Failed to send request');
       }
-      Alert.alert('Request sent', `We'll let you know if @${selected.username} accepts.`);
+      // If they had already asked you, this accepts their request straight away.
+      const result = await res.json().catch(() => null);
+      await forgetRelationshipCache(selected.userId);
+      if (result?.status === 'active') {
+        Alert.alert("You're linked", `@${selected.username} had already asked you.`);
+      } else {
+        Alert.alert('Request sent', `We'll let you know if @${selected.username} accepts.`);
+      }
       navigation.goBack();
     } catch (e: any) {
       Alert.alert('Error', e.message);

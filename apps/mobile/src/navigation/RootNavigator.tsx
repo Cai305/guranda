@@ -13,7 +13,6 @@ import ChallengesFeedScreen from '../screens/ChallengesFeedScreen';
 import SubmitChallengeEntryScreen from '../screens/SubmitChallengeEntryScreen';
 import ChallengesLeaderboardScreen from '../screens/ChallengesLeaderboardScreen';
 import SendRelationshipRequestScreen from '../screens/SendRelationshipRequestScreen';
-import RelationshipRequestsScreen from '../screens/RelationshipRequestsScreen';
 import CouplesChallengesScreen from '../screens/CouplesChallengesScreen';
 import CouplesHubScreen from '../screens/CouplesHubScreen';
 import TruthOrDareScreen from '../screens/TruthOrDareScreen';
@@ -218,7 +217,6 @@ export default function RootNavigator() {
           <Stack.Screen name="SubmitChallengeEntry" component={SubmitChallengeEntryScreen} />
           <Stack.Screen name="ChallengesLeaderboard" component={ChallengesLeaderboardScreen} />
           <Stack.Screen name="SendRelationshipRequest" component={SendRelationshipRequestScreen} />
-          <Stack.Screen name="RelationshipRequests" component={RelationshipRequestsScreen} />
           <Stack.Screen name="CouplesChallenges" component={CouplesChallengesScreen} />
           <Stack.Screen name="CouplesHub" component={CouplesHubScreen} />
           <Stack.Screen name="TruthOrDare" component={TruthOrDareScreen} />

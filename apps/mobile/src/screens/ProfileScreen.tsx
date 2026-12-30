@@ -217,7 +217,7 @@ export default function ProfileScreen({ navigation }: any) {
     {
       label: 'Activity',
       items: [
-        { icon: 'heart-outline', label: 'Relationship Requests', color: '#F43F5E', onPress: () => navigation.navigate('RelationshipRequests') },
+        { icon: 'heart-outline', label: 'Relationship', color: '#F43F5E', onPress: () => navigation.navigate('CouplesHub') },
         { icon: 'call-outline', label: 'Call History', color: '#22C55E', onPress: () => navigation.navigate('CallLog') },
         { icon: 'ribbon-outline', label: 'Achievements', color: '#EAB308', onPress: () => navigation.navigate('Achievements') },
         // Not gated on canSponsor — CREATOR_PROMO/REVIEWER_RECOMMENDATION
@@ -628,7 +628,7 @@ export default function ProfileScreen({ navigation }: any) {
             <Text style={styles.statusLine} numberOfLines={2}>{user?.effectiveStatus || user?.bio}</Text>
           )}
           {relationship?.partner && (
-            <View style={styles.partnerRow}>
+            <TouchableOpacity style={styles.partnerRow} onPress={() => navigation.navigate('CouplesHub')} accessibilityRole="button">
               <Image
                 source={{ uri: relationship.partner.avatarUrl || `https://api.dicebear.com/7.x/avataaars/png?seed=${relationship.partner.username}` }}
                 style={styles.partnerAvatar}
@@ -636,7 +636,7 @@ export default function ProfileScreen({ navigation }: any) {
               <Text style={styles.partnerText}>
                 With {relationship.partner.displayName || relationship.partner.username} · {relationship.rank}
               </Text>
-            </View>
+            </TouchableOpacity>
           )}
           <TouchableOpacity
             activeOpacity={0.85}

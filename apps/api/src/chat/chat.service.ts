@@ -845,6 +845,10 @@ export class ChatService {
     return share;
   }
 
+  async isMember(chatId: string, userId: string) {
+    return !!(await this.prisma.chatMember.findUnique({ where: { chatId_userId: { chatId, userId } }, select: { chatId: true } }));
+  }
+
   async unshareChat(ownerId: string, chatId: string, delegateId: string) {
     const share = await this.prisma.chatShare.findUnique({
       where: { chatId_delegateId: { chatId, delegateId } },

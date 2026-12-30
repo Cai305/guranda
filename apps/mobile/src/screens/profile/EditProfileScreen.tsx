@@ -29,17 +29,29 @@ export default function EditProfileScreen({ navigation, route }: any) {
   const [loading, setLoading] = useState(false);
 
   const pickRelationshipStatus = async (value: string) => {
-    if (value === 'IN_RELATIONSHIP' || value === 'MARRIED') {
+    const mine = await fetchApi('/relationships/mine', { headers: { 'Cache-Control': 'no-cache' } }).catch(() => null);
+    const linked = mine?.ok ? !!(await mine.json().catch(() => null)) : false;
+    if ((value === 'IN_RELATIONSHIP' || value === 'MARRIED') && !linked) {
       // Linking to a partner is a separate flow (search + send request) —
       // the profile field itself only updates once they accept (see
       // RelationshipsService.acceptRequest), not immediately here.
       navigation.navigate('SendRelationshipRequest', { intendedStatus: value });
       return;
     }
+    const before = relationshipStatus;
     setRelationshipStatus(value);
     try {
-      await fetchApi('/relationships/status', { method: 'PATCH', body: JSON.stringify({ status: value }) });
+      const res = await fetchApi('/relationships/status', { method: 'PATCH', body: JSON.stringify({ status: value }) });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setRelationshipStatus(before);
+        Alert.alert('Still linked', body?.message || 'Could not change your status', [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Relationship', onPress: () => navigation.navigate('CouplesHub') },
+        ]);
+      }
     } catch (e) {
+      setRelationshipStatus(before);
       console.error(e);
     }
   };
