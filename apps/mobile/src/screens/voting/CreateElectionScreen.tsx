@@ -25,6 +25,7 @@ export default function CreateElectionScreen({ route, navigation }: any) {
   }));
 
   const [title, setTitle] = useState('');
+  const [days, setDays] = useState(7);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -35,7 +36,10 @@ export default function CreateElectionScreen({ route, navigation }: any) {
     try {
       const res = await fetchApi(`/voting/structures/${structureId}/elections`, {
         method: 'POST',
-        body: JSON.stringify({ title: title.trim() }),
+        body: JSON.stringify({
+          title: title.trim(),
+          closesAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : undefined,
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -67,6 +71,22 @@ export default function CreateElectionScreen({ route, navigation }: any) {
           <Text style={styles.hint}>
             This funds a dedicated XRPL ballot-box wallet for the election. Add positions (Chairperson, Treasurer, …) next — each can have its own voting mechanic.
           </Text>
+        </View>
+        <View>
+          <Text style={styles.label}>Voting closes</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {([['In 1 day', 1], ['In 3 days', 3], ['In 1 week', 7], ['When I close it', 0]] as [string, number][]).map(([label, value]) => (
+              <TouchableOpacity
+                key={label}
+                onPress={() => setDays(value)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: days === value }}
+                style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, borderWidth: 1, borderColor: days === value ? COLORS.primary : COLORS.border, backgroundColor: days === value ? `${COLORS.primary}22` : COLORS.surface }}
+              >
+                <Text style={{ color: days === value ? COLORS.text : COLORS.textMuted, fontSize: 13, fontWeight: '700' }}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </ScrollView>

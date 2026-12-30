@@ -164,9 +164,9 @@ export const MODULES: LifeModule[] = [
     icon: 'checkmark-done-circle',
     gradient: GRADIENTS.aurora,
     status: 'live',
-    tagline: 'Elections for any structure',
-    description: 'Real elections for any structure — HOAs, company boards, unions, student bodies. Single-choice, ranked-choice, multi-select and weighted ballots, biometric check-in, and every vote recorded as a verifiable XRPL transaction.',
-    features: ['Any structure', 'Single/ranked/multi/weighted ballots', 'Biometric check-in', 'XRPL vote receipts', 'Live results'],
+    tagline: 'Every vote in one place',
+    description: 'Everything you can vote on in Guranda: polls in your chats and with friends, stokvel money requests, live polls, challenge ratings, and formal elections for HOAs, boards, unions and student bodies with biometric check-in and XRPL receipts.',
+    features: ['Polls', 'Chat voting', 'Elections', 'Stokvel votes', 'Results'],
     route: { name: 'Main', params: { screen: 'Life', params: { screen: 'VotingHome' } } },
   },
   {

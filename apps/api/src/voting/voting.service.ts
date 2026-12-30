@@ -8,6 +8,12 @@ import { PrismaService } from '../prisma.service';
 import { XrplService } from '../finance/xrpl.service';
 import { VerificationService } from '../verification/verification.service';
 import { TallyService } from './tally.service';
+import { PollService } from './poll.service';
+import { ChatGateway } from '../chat/chat.gateway';
+import { NotificationsService } from '../notifications/notifications.service';
+import { sendCategorizedPush } from '../common/push';
+import { electionCard } from './ballot-cards';
+import { electionStatus, publicElection } from './election-view';
 
 const MEMBER_SELECT = {
   include: { user: { select: { id: true, username: true, profile: true } } },
@@ -20,6 +26,9 @@ export class VotingService {
     private xrpl: XrplService,
     private verification: VerificationService,
     private tallyService: TallyService,
+    private polls: PollService,
+    private gateway: ChatGateway,
+    private notifications: NotificationsService,
   ) {}
 
   private async requireMembership(structureId: string, userId: string) {
@@ -71,7 +80,12 @@ export class VotingService {
       },
       orderBy: { joinedAt: 'desc' },
     });
-    return memberships.map((m) => ({ ...m.structure, myRole: m.role, myVotingWeight: m.votingWeight }));
+    return memberships.map((m) => ({
+      ...m.structure,
+      elections: m.structure.elections.map(publicElection),
+      myRole: m.role,
+      myVotingWeight: m.votingWeight,
+    }));
   }
 
   async getStructure(structureId: string, userId: string) {
@@ -84,7 +98,7 @@ export class VotingService {
       },
     });
     if (!structure) throw new NotFoundException('Structure not found');
-    return { ...structure, myRole: member.role };
+    return { ...structure, elections: structure.elections.map(publicElection), myRole: member.role };
   }
 
   async addMember(structureId: string, actorId: string, dto: { username: string; votingWeight?: number }) {
@@ -97,18 +111,31 @@ export class VotingService {
     });
     if (existing) throw new BadRequestException('Already on the roll');
 
-    return this.prisma.structureMember.create({
+    const added = await this.prisma.structureMember.create({
       data: { structureId, userId: user.id, votingWeight: dto.votingWeight || 1 },
       ...MEMBER_SELECT,
     });
+    const structure = await this.prisma.structure.findUnique({ where: { id: structureId } });
+    await this.notifications.create(
+      user.id,
+      'ballot.roll',
+      'You’re on a voter roll',
+      `You can now vote in ${structure?.name ?? 'a group'} elections.`,
+      { structureId },
+    );
+    return added;
   }
 
   // ── Elections / positions / candidates (admin authoring) ────────────────
 
   async createElection(structureId: string, actorId: string, dto: { title: string; opensAt?: string; closesAt?: string }) {
     await this.requireAdmin(structureId, actorId);
+    const opens = dto.opensAt ? new Date(dto.opensAt) : new Date();
+    if (dto.closesAt && new Date(dto.closesAt) <= new Date(Math.max(opens.getTime(), Date.now()))) {
+      throw new BadRequestException('Voting has to close after it opens, and in the future');
+    }
     const { address, encodedSeed } = await this.xrpl.createFundedWallet();
-    return this.prisma.election.create({
+    const election = await this.prisma.election.create({
       data: {
         structureId,
         title: dto.title.trim(),
@@ -118,6 +145,7 @@ export class VotingService {
         ballotBoxXrplSeed: encodedSeed,
       },
     });
+    return publicElection(election);
   }
 
   private async electionAdminGuard(electionId: string, actorId: string) {
@@ -128,7 +156,8 @@ export class VotingService {
   }
 
   async createPosition(electionId: string, actorId: string, dto: { title: string; votingType: string; seats?: number }) {
-    await this.electionAdminGuard(electionId, actorId);
+    const election = await this.electionAdminGuard(electionId, actorId);
+    if (electionStatus(election) === 'CLOSED') throw new BadRequestException('Voting has closed');
     return this.prisma.position.create({
       data: {
         electionId,
@@ -146,6 +175,11 @@ export class VotingService {
     });
     if (!position) throw new NotFoundException('Position not found');
     await this.requireAdmin(position.election.structureId, actorId);
+    if (electionStatus(position.election) === 'CLOSED') throw new BadRequestException('Voting has closed');
+    // Adding a name after votes are in would leave those voters without that choice.
+    if (await this.prisma.electionVote.count({ where: { positionId } })) {
+      throw new BadRequestException('Voting has started on this position, so its ballot is fixed');
+    }
     return this.prisma.candidate.create({
       data: {
         positionId,
@@ -180,7 +214,7 @@ export class VotingService {
     const votedPositionIds = new Set(myVotes.map((v) => v.positionId));
 
     return {
-      ...election,
+      ...publicElection(election),
       myRole: member.role,
       myVotingWeight: member.votingWeight,
       myCheckedIn: !!checkIn,
@@ -196,6 +230,7 @@ export class VotingService {
     const election = await this.prisma.election.findUnique({ where: { id: electionId } });
     if (!election) throw new NotFoundException('Election not found');
     const member = await this.requireMembership(election.structureId, userId);
+    if (electionStatus(election) !== 'OPEN') throw new BadRequestException('This election is not open for voting');
 
     const existing = await this.prisma.electionCheckIn.findUnique({
       where: { electionId_structureMemberId: { electionId, structureMemberId: member.id } },
@@ -213,7 +248,7 @@ export class VotingService {
       include: { election: true, candidates: true },
     });
     if (!position) throw new NotFoundException('Position not found');
-    if (position.election.status !== 'OPEN')
+    if (electionStatus(position.election) !== 'OPEN')
       throw new BadRequestException('This election is not open for voting');
 
     const member = await this.requireMembership(position.election.structureId, userId);
@@ -317,12 +352,108 @@ export class VotingService {
 
   // ── Results ──────────────────────────────────────────────────────────────
 
-  async getResults(positionId: string) {
-    const position = await this.prisma.position.findUnique({
-      where: { id: positionId },
-      include: { candidates: true, votes: true },
+  /**
+   * Turnout is open to anyone on the roll. The count for a position is shown once
+   * they have voted on it, or voting has closed, so it can't sway their vote.
+   */
+  async getElectionResults(electionId: string, userId: string) {
+    const election = await this.prisma.election.findUnique({
+      where: { id: electionId },
+      include: { positions: { include: { candidates: true, votes: true }, orderBy: { title: 'asc' } } },
     });
-    if (!position) throw new NotFoundException('Position not found');
-    return this.tallyService.tally(position, position.votes);
+    if (!election) throw new NotFoundException('Election not found');
+    const member = await this.requireMembership(election.structureId, userId);
+    const eligible = await this.prisma.structureMember.count({
+      where: { structureId: election.structureId, status: 'ACTIVE' },
+    });
+    const closed = electionStatus(election) === 'CLOSED';
+
+    return {
+      closed,
+      eligible,
+      positions: election.positions.map((p) => {
+        const visible = closed || p.votes.some((v) => v.structureMemberId === member.id);
+        return {
+          positionId: p.id,
+          title: p.title,
+          turnout: p.votes.length,
+          result: visible ? this.tallyService.tally(p, p.votes) : null,
+        };
+      }),
+    };
+  }
+
+  // ── Running an election ──────────────────────────────────────────────────
+
+  private async members(structureId: string, except: string) {
+    return this.prisma.structureMember.findMany({
+      where: { structureId, status: 'ACTIVE', userId: { not: except } },
+      select: { userId: true, user: { select: { expoPushToken: true } } },
+    });
+  }
+
+  private async tellRoll(
+    election: { id: string; structureId: string },
+    except: string,
+    type: string,
+    title: string,
+    body: string,
+  ) {
+    const members = await this.members(election.structureId, except);
+    const data = { electionId: election.id };
+    await Promise.all(
+      members.map(async (m) => {
+        await this.notifications.create(m.userId, type, title, body, data);
+        await sendCategorizedPush(this.prisma, m.userId, 'reminders', m.user.expoPushToken, title, body, {
+          type,
+          ...data,
+        });
+      }),
+    );
+    return members.length;
+  }
+
+  /** Tells everyone on the roll that voting is open. */
+  async announce(electionId: string, actorId: string) {
+    const election = await this.electionAdminGuard(electionId, actorId);
+    if (electionStatus(election) !== 'OPEN') throw new BadRequestException('This election is not open for voting');
+    const ready = await this.prisma.candidate.count({ where: { position: { electionId } } });
+    if (!ready) throw new BadRequestException('Add a position with candidates first');
+    const recent = await this.prisma.notification.findFirst({
+      where: {
+        type: 'ballot.election_open',
+        data: { path: ['electionId'], equals: electionId },
+        createdAt: { gt: new Date(Date.now() - 60 * 60_000) },
+      },
+    });
+    if (recent) throw new BadRequestException('Members were already told in the last hour');
+    const structure = await this.prisma.structure.findUnique({ where: { id: election.structureId } });
+    const told = await this.tellRoll(
+      election,
+      actorId,
+      'ballot.election_open',
+      'Voting is open',
+      `${election.title} · ${structure?.name ?? ''}`,
+    );
+    return { told };
+  }
+
+  async closeElection(electionId: string, actorId: string) {
+    const election = await this.electionAdminGuard(electionId, actorId);
+    if (electionStatus(election) === 'CLOSED') return publicElection(election);
+    const closed = await this.prisma.election.update({
+      where: { id: electionId },
+      data: { status: 'CLOSED', closesAt: new Date() },
+    });
+    await this.tellRoll(closed, actorId, 'ballot.election_closed', 'Results are in', closed.title);
+    return publicElection(closed);
+  }
+
+  async shareElection(electionId: string, actorId: string, chatId: string) {
+    const election = await this.electionAdminGuard(electionId, actorId);
+    await this.polls.assertChat(chatId, actorId);
+    const structure = await this.prisma.structure.findUnique({ where: { id: election.structureId } });
+    await this.gateway.sendAndDeliver(actorId, chatId, electionCard(election, structure?.name ?? ''));
+    return { ok: true };
   }
 }

@@ -31,6 +31,7 @@ import MiniAppEventPicker from '../components/MiniAppEventPicker';
 import ProductMiniCard, { ProductCardData } from '../components/cards/ProductMiniCard';
 import EventMiniCard, { decodeEventCard } from '../components/cards/EventMiniCard';
 import PosterDraftCard, { decodePosterCard } from '../components/cards/PosterDraftCard';
+import { PollCard, PollDraftCard, ElectionChatCard, decodePollCard, decodePollDraftCard, decodeElectionCard } from '../components/cards/BallotCards';
 import LocationMiniCard, { encodeLocationCard, decodeLocationCard } from '../components/cards/LocationMiniCard';
 import ContactMiniCard, { ContactCardData, encodeContactCard, decodeContactCard } from '../components/cards/ContactMiniCard';
 import ProfileMiniCard, { decodeProfileCard } from '../components/cards/ProfileMiniCard';
@@ -872,6 +873,12 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
           label: 'Poster',
           renderIcon: () => <Ionicons name="color-wand-outline" size={30} color="#F97316" />,
           onPress: () => { closeOtherPickers(); navigation.navigate('PosterCreator', { sendToChatId: roomId, sendToName: roomName }); },
+        },
+        {
+          key: 'poll',
+          label: 'Poll',
+          renderIcon: () => <Ionicons name="stats-chart-outline" size={30} color="#8B5CF6" />,
+          onPress: () => { closeOtherPickers(); navigation.navigate('CreatePoll', { chatId: roomId, chatName: roomName }); },
         }]
       : []),
     {
@@ -1169,6 +1176,9 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     const paymentRequestCard = item.content?.includes('__paymentRequestCard') ? decodePaymentRequestCard(item.content) : null;
     const rideCard = decodeRideCard(item.content, !!item.isAiGenerated);
     const posterCard = decodePosterCard(item.content, !!item.isAiGenerated);
+    const pollCard = decodePollCard(item.content);
+    const pollDraft = decodePollDraftCard(item.content, !!item.isAiGenerated);
+    const electionCard = decodeElectionCard(item.content);
 
     const replyPreviewText = item.replyTo
       ? (parseVemojiMessage(item.replyTo.content) ? '🔥 Vemoji' : (item.replyTo.content || (item.replyTo.mediaUrl ? '📎 Attachment' : '')))
@@ -1189,6 +1199,23 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       return (
         <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
           <PosterDraftCard draft={posterCard} navigation={navigation} target={{ sendToChatId: roomId, sendToName: roomName }} />
+          <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
+            {formatClockTime(item.createdAt)}
+          </Text>
+        </View>
+      );
+    }
+
+    if (pollCard || pollDraft || electionCard) {
+      return (
+        <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
+          {pollCard ? (
+            <PollCard pollId={pollCard.pollId} question={pollCard.question} navigation={navigation} width={260} />
+          ) : pollDraft ? (
+            <PollDraftCard draft={pollDraft} chatId={roomId} width={260} />
+          ) : (
+            <ElectionChatCard {...electionCard!} navigation={navigation} width={260} />
+          )}
           <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
             {formatClockTime(item.createdAt)}
           </Text>

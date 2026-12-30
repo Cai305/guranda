@@ -6,6 +6,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
+import { openBallot } from './voting/ballotApi';
 
 type Notification = {
   id: string;
@@ -55,6 +56,10 @@ const TYPE_ICON: Record<string, string> = {
   'ludo.invite': 'dice-outline',
   'ride.ask': 'hand-left-outline',
   'ride.booked': 'car-outline',
+  'ballot.poll': 'stats-chart-outline',
+  'ballot.roll': 'people-outline',
+  'ballot.election_open': 'checkmark-done-circle-outline',
+  'ballot.election_closed': 'trophy-outline',
   'ride.declined': 'close-circle-outline',
   'chess.resigned': 'flag-outline',
   'chess.rematch_offer': 'refresh-outline',
@@ -111,6 +116,10 @@ export default function NotificationsScreen({ navigation }: any) {
           params: { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId },
         },
       });
+    } else if (item.type.startsWith('ballot.')) {
+      if (data.pollId) openBallot(navigation, 'PollDetail', { pollId: data.pollId });
+      else if (data.electionId) openBallot(navigation, 'ElectionDetail', { electionId: data.electionId });
+      else openBallot(navigation, 'StructureDetail', { structureId: data.structureId });
     } else if (item.type === 'ride.booked') {
       navigation.navigate('Main', { screen: 'Life', params: { screen: 'Ride', initial: false } });
     }

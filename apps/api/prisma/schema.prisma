@@ -24,6 +24,8 @@ model User {
   passwordHash                 String
   role                         UserRole                   @default(MEMBER)
   isSuspended                  Boolean                    @default(false)
+  pollsCreated                 Poll[]                     @relation("pollsCreated")
+  pollVotes                    PollVote[]
   failedLoginAttempts          Int                        @default(0)
   lockedUntil                  DateTime?
   isSelfCustodial              Boolean                    @default(false)
@@ -494,6 +496,7 @@ model Chat {
   community     Community?   @relation(fields: [communityId], references: [id])
   // CHANNEL-only fields. channelType: TEXT, ANNOUNCEMENT, VOICE.
   channelType   String       @default("TEXT")
+  pollShares    PollShare[]
   voiceRoomName String?
   // A global channel with no community and no membership requirement —
   // any authenticated user can read/post (e.g. "Global Lounge").
@@ -3347,6 +3350,50 @@ model Election {
   checkIns  ElectionCheckIn[]
 
   createdAt DateTime @default(now())
+}
+
+// An everyday vote: posted in a chat, or open to the creator's friends.
+model Poll {
+  id        String      @id @default(uuid())
+  creatorId String
+  creator   User        @relation("pollsCreated", fields: [creatorId], references: [id], onDelete: Cascade)
+  question  String
+  options   String[]
+  multiple  Boolean     @default(false)
+  anonymous Boolean     @default(false)
+  friends   Boolean     @default(false) // the creator's friends may vote too
+  closesAt  DateTime?
+  closedAt  DateTime?
+  createdAt DateTime    @default(now())
+  shares    PollShare[]
+  votes     PollVote[]
+
+  @@index([creatorId])
+}
+
+// Where a poll was posted. Being in one of these chats is what lets you vote.
+model PollShare {
+  pollId    String
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  chatId    String
+  chat      Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([pollId, chatId])
+  @@index([chatId])
+}
+
+model PollVote {
+  id        String   @id @default(uuid())
+  pollId    String
+  poll      Poll     @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  choices   Int[] // indexes into Poll.options
+  updatedAt DateTime @updatedAt
+
+  @@unique([pollId, userId])
+  @@index([userId])
 }
 
 model ElectionCheckIn {

@@ -103,6 +103,8 @@ import StoryViewerScreen from '../screens/StoryViewerScreen';
 import StatusViewersScreen from '../screens/StatusViewersScreen';
 import MediaEditorScreen from '../screens/editor/MediaEditorScreen';
 import PosterCreatorScreen from '../screens/editor/PosterCreatorScreen';
+import CreatePollScreen from '../screens/voting/CreatePollScreen';
+import PollScreen from '../screens/voting/PollScreen';
 import PosterResultScreen from '../screens/editor/PosterResultScreen';
 import MarketplaceHomeScreen from '../screens/marketplace/MarketplaceHomeScreen';
 import MarketplaceFormScreen from '../screens/marketplace/MarketplaceFormScreen';
@@ -358,6 +360,8 @@ export default function RootNavigator() {
           <Stack.Screen name="StoryViewer" component={StoryViewerScreen} options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="StatusViewers" component={StatusViewersScreen} />
           <Stack.Screen name="MediaEditor" component={MediaEditorScreen} options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="CreatePoll" component={CreatePollScreen} />
+          <Stack.Screen name="PollDetail" component={PollScreen} />
           <Stack.Screen name="PosterCreator" component={PosterCreatorScreen} options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="PosterResult" component={PosterResultScreen} options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="HairHome" component={HairHomeScreen} />

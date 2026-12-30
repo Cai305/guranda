@@ -72,6 +72,8 @@ import VoterRollScreen from '../screens/voting/VoterRollScreen';
 import BiometricCheckInScreen from '../screens/voting/BiometricCheckInScreen';
 import CastVoteScreen from '../screens/voting/CastVoteScreen';
 import VoteReceiptScreen from '../screens/voting/VoteReceiptScreen';
+import CreatePollScreen from '../screens/voting/CreatePollScreen';
+import PollScreen from '../screens/voting/PollScreen';
 import LearningHomeScreen from '../screens/learning/LearningHomeScreen';
 import CourseDetailScreen from '../screens/learning/CourseDetailScreen';
 import TutorDetailScreen from '../screens/learning/TutorDetailScreen';
@@ -210,6 +212,8 @@ export default function HubStackNavigator() {
       <Stack.Screen name="BiometricCheckIn" component={BiometricCheckInScreen} />
       <Stack.Screen name="CastVote" component={CastVoteScreen} />
       <Stack.Screen name="VoteReceipt" component={VoteReceiptScreen} />
+      <Stack.Screen name="CreatePoll" component={CreatePollScreen} />
+      <Stack.Screen name="PollDetail" component={PollScreen} />
       <Stack.Screen name="LearningHome" component={LearningHomeScreen} />
       <Stack.Screen name="CourseDetail" component={CourseDetailScreen} />
       <Stack.Screen name="TutorDetail" component={TutorDetailScreen} />

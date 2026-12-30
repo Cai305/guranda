@@ -17,6 +17,7 @@ import { ChatService } from './chat.service';
 import { ChatPrivacyService } from './chat-privacy.service';
 import { CallService } from '../calls/call.service';
 import { sendCategorizedPush } from '../common/push';
+import { cardNotificationText } from './card-text';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BlocksService } from '../blocks/blocks.service';
 import {
@@ -140,6 +141,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         }
       }
     }
+  }
+
+  /** For features that change something a chat is looking at. */
+  emitToChat(chatId: string, event: string, payload: any) {
+    this.server.to(chatId).emit(event, payload);
   }
 
   private emitToUser(userId: string, event: string, payload: any) {
@@ -462,7 +468,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     const vemojiType = parseVemojiMessage(content);
     const body = vemojiType
       ? `${VEMOJI_CATALOG.find((v) => v.type === vemojiType)?.fallbackEmoji ?? ''} Sent a Vemoji`.trim()
-      : content || (mediaUrl ? '📎 Sent an attachment' : '');
+      : cardNotificationText(content) ?? (content || (mediaUrl ? '📎 Sent an attachment' : ''));
 
     const modes = await this.privacy.modesForChat(chatId, [
       ...members.map((m) => m.userId),

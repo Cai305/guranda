@@ -9,6 +9,8 @@ export type TallyResult = {
   totalVotes: number;
   candidates: Array<{ id: string; name: string; slateName: string | null; count: number; pct: number }>;
   winners: string[];
+  /** Level for the last seat(s): these share a count and no winner is declared among them. */
+  tied?: string[];
   rounds?: Array<{ counts: Record<string, number>; eliminated: string | null }>;
 };
 
@@ -52,12 +54,7 @@ export class TallyService {
         pct: totalVotes > 0 ? Math.round((counts[c.id] / totalVotes) * 1000) / 10 : 0,
       }))
       .sort((a, b) => b.count - a.count);
-    const topCount = candidates[0]?.count ?? 0;
-    const winners =
-      topCount > 0
-        ? candidates.filter((c) => c.count === topCount).slice(0, position.seats).map((c) => c.id)
-        : [];
-    return { votingType: position.votingType, totalVotes, candidates, winners };
+    return { votingType: position.votingType, totalVotes, candidates, ...this.seatWinners(candidates, position.seats) };
   }
 
   private tallyWeighted(position: PositionForTally, votes: VoteForTally[]): TallyResult {
@@ -80,8 +77,21 @@ export class TallyService {
         pct: totalWeight > 0 ? Math.round((weights[c.id] / totalWeight) * 1000) / 10 : 0,
       }))
       .sort((a, b) => b.count - a.count);
-    const winners = candidates.filter((c) => c.count > 0).slice(0, position.seats).map((c) => c.id);
-    return { votingType: position.votingType, totalVotes: votes.length, candidates, winners };
+    return { votingType: position.votingType, totalVotes: votes.length, candidates, ...this.seatWinners(candidates, position.seats) };
+  }
+
+  // The highest counts fill the seats. A draw for the last seat is reported, not
+  // settled by whichever name happened to sort first.
+  private seatWinners(sorted: Array<{ id: string; count: number }>, seats: number) {
+    const voted = sorted.filter((c) => c.count > 0);
+    const cut = voted[seats - 1]?.count;
+    if (voted.length <= seats || voted[seats].count !== cut) {
+      return { winners: voted.slice(0, seats).map((c) => c.id) };
+    }
+    return {
+      winners: voted.filter((c) => c.count > cut).map((c) => c.id),
+      tied: voted.filter((c) => c.count === cut).map((c) => c.id),
+    };
   }
 
   // Instant-runoff: repeatedly count each ballot's highest-ranked
@@ -99,8 +109,9 @@ export class TallyService {
     let remaining = new Set(position.candidates.map((c) => c.id));
     const rounds: TallyResult['rounds'] = [];
     let winner: string | null = null;
+    let tied: string[] | undefined;
 
-    while (remaining.size > 0 && !winner) {
+    while (ballots.some((b) => b.length) && remaining.size > 0 && !winner) {
       const counts: Record<string, number> = Object.fromEntries([...remaining].map((id) => [id, 0]));
       let ballotsCounted = 0;
       for (const ballot of ballots) {
@@ -125,6 +136,12 @@ export class TallyService {
       }
 
       const lowestCount = sorted[sorted.length - 1][1];
+      // Everyone left is level: eliminating one of them would be a coin toss.
+      if (lowestCount === leaderCount) {
+        tied = sorted.map(([id]) => id);
+        rounds.push({ counts, eliminated: null });
+        break;
+      }
       const eliminated = sorted.filter(([, c]) => c === lowestCount).map(([id]) => id).pop()!;
       remaining.delete(eliminated);
       rounds.push({ counts, eliminated });
@@ -142,6 +159,6 @@ export class TallyService {
       }))
       .sort((a, b) => b.count - a.count);
 
-    return { votingType: position.votingType, totalVotes, candidates, winners: winner ? [winner] : [], rounds };
+    return { votingType: position.votingType, totalVotes, candidates, winners: winner ? [winner] : [], tied, rounds };
   }
 }

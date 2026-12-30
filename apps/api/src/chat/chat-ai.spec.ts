@@ -55,7 +55,7 @@ describe('@ai in a chat', () => {
   it('can only put drafts in the chat, and marks the reply as AI', async () => {
     const { service, llm, prisma } = setup();
     await service.reply('u1', 'c1', 'q1');
-    expect(llm.runTurn.mock.calls[0][0].tools.map((t: any) => t.name)).toEqual(['propose_ride', 'propose_poster']);
+    expect(llm.runTurn.mock.calls[0][0].tools.map((t: any) => t.name)).toEqual(['propose_ride', 'propose_poster', 'propose_poll']);
     expect(prisma.message.create.mock.calls[0][0].data).toMatchObject({ content: 'Hello!', isAiGenerated: true, replyToId: 'q1' });
   });
 
