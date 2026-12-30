@@ -8,6 +8,7 @@ const fresh = (endpoint: string, init: RequestInit = {}) =>
 
 import type { LiveChatMessage } from '../../live/useLiveSocket';
 import { AI_COLOR, aiBubbleStyle, LiveAiMessage, LiveAiSwitch, LiveAiThinking } from './LiveAiKit';
+import ChatInput from '../chat/ChatInput';
 
 // Live chat commands. Everything typed in a live is a plain comment, except a
 // message that STARTS with a command:
@@ -336,7 +337,7 @@ export function HostChatPanel({
 
           <MentionChips value={draft} role="host" rules={rules} onPick={pick} aiEnabled={aiEnabled} />
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            <TextInput
+            <ChatInput onSend={send} returnSends
               ref={inputRef}
               selection={sel}
               value={draft}
@@ -344,11 +345,9 @@ export function HostChatPanel({
               placeholder="Comment, or @all to ask everyone"
               placeholderTextColor="rgba(255,255,255,0.4)"
               maxLength={300}
-              onSubmitEditing={send}
-              returnKeyType="send"
-              style={{ flex: 1, height: 42, borderRadius: 21, paddingHorizontal: 14, color: '#FFF', backgroundColor: 'rgba(255,255,255,0.08)', fontSize: 14 }}
+              style={{ flex: 1, borderRadius: 18, color: '#FFF', backgroundColor: 'rgba(255,255,255,0.08)' }}
             />
-            <TouchableOpacity onPress={send} disabled={!draft.trim() || sending} accessibilityLabel="Send" style={{ width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF', opacity: draft.trim() ? 1 : 0.5 }}>
+            <TouchableOpacity onPress={send} disabled={!draft.trim() || sending} accessibilityLabel="Send" style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF', opacity: draft.trim() ? 1 : 0.5 }}>
               {sending ? <ActivityIndicator color="#1a1226" /> : <Ionicons name="send" size={18} color="#1a1226" />}
             </TouchableOpacity>
           </View>

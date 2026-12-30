@@ -59,6 +59,51 @@ export async function uploadToSupabase(
   return data.publicUrl;
 }
 
+// Disappearing media lives in a bucket with no public links. A message holds
+// "secret:<uploader>/<name>" and a short-lived link is signed when it's shown.
+const PRIVATE_BUCKET = 'private-media';
+let privateReady: Promise<void> | null = null;
+
+function ensurePrivateBucket(): Promise<void> {
+  if (!privateReady) {
+    privateReady = getClient()
+      .storage.createBucket(PRIVATE_BUCKET, { public: false })
+      .then(({ error }) => {
+        if (error && !/already exists/i.test(error.message)) {
+          privateReady = null;
+          throw error;
+        }
+      });
+  }
+  return privateReady;
+}
+
+export async function uploadPrivate(ownerId: string, file: Express.Multer.File): Promise<string> {
+  await ensurePrivateBucket();
+  const ext = extname(file.originalname).replace(/[^A-Za-z0-9.]/g, '');
+  const path = `${ownerId}/${crypto.randomBytes(16).toString('hex')}${ext}`;
+  const { error } = await getClient()
+    .storage.from(PRIVATE_BUCKET)
+    .upload(path, file.buffer, { contentType: file.mimetype, upsert: false });
+  if (error) throw error;
+  return `secret:${path}`;
+}
+
+export async function signPrivate(ref: string, seconds: number): Promise<string> {
+  const { data } = await getClient()
+    .storage.from(PRIVATE_BUCKET)
+    .createSignedUrl(ref.slice('secret:'.length), seconds);
+  return data?.signedUrl ?? '';
+}
+
+export async function removePrivate(ref: string): Promise<void> {
+  try {
+    await getClient().storage.from(PRIVATE_BUCKET).remove([ref.slice('secret:'.length)]);
+  } catch {
+    // non-fatal — file may already be gone
+  }
+}
+
 /**
  * Delete a previously uploaded file from Supabase Storage by its public URL.
  */

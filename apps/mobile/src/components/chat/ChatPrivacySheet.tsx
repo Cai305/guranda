@@ -6,14 +6,25 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import { ChatPrivacyMode, protectChat, unprotectChat, useChatPrivacy } from '../../utils/chatLock';
 import ChatPinGate from './ChatPinGate';
 
+export interface HoldAction {
+  icon: any;
+  color: string;
+  title: string;
+  onPress: () => void;
+}
+
 interface Props {
-  /** The chat being locked or hidden; null keeps the sheet closed. */
+  /** The chat that was held; null keeps the sheet closed. */
   chat: { id: string; name: string } | null;
   /** `changed` is true when the chat's lock or hide setting was altered. */
   onClose: (changed: boolean) => void;
+  /** Everything else the hold menu offers, above lock and hide. */
+  actions?: HoldAction[];
+  /** Public channels can't be locked or hidden. */
+  privacy?: boolean;
 }
 
-export default function ChatPrivacySheet({ chat, onClose }: Props) {
+export default function ChatPrivacySheet({ chat, onClose, actions = [], privacy = true }: Props) {
   const { theme } = useTheme();
   const { COLORS } = theme;
   const { hasPin, protectedIds } = useChatPrivacy();
@@ -35,6 +46,7 @@ export default function ChatPrivacySheet({ chat, onClose }: Props) {
     sheet: { backgroundColor: COLORS.background, borderTopLeftRadius: RADIUS.lg, borderTopRightRadius: RADIUS.lg, padding: SPACING.lg, paddingBottom: 32, gap: 6, maxHeight: '90%' },
     title: { ...TYPOGRAPHY.h3, color: COLORS.text, marginBottom: 6 },
     option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+    action: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 8 },
     icon: { width: 40, height: 40, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
     optionTitle: { color: COLORS.text, fontSize: 15, fontWeight: '600' },
     optionDetail: { color: COLORS.textMuted, fontSize: 12, marginTop: 2 },
@@ -98,8 +110,16 @@ export default function ChatPrivacySheet({ chat, onClose }: Props) {
           ) : (
             <>
               <Text style={styles.title} numberOfLines={1}>{chat?.name}</Text>
-              {option('lock-closed', '#8B5CF6', 'Lock chat', 'Moves to Locked chats. Notifications show no name or message.', () => choose('LOCKED'))}
-              {option('eye-off', '#F59E0B', 'Hide chat', 'Removed from your chats. No notifications at all.', () => choose('HIDDEN'))}
+              {actions.map((a) => (
+                <TouchableOpacity key={a.title} style={styles.action} onPress={a.onPress} accessibilityRole="button" accessibilityLabel={a.title}>
+                  <View style={[styles.icon, { backgroundColor: a.color + '26' }]}>
+                    <Ionicons name={a.icon} size={20} color={a.color} />
+                  </View>
+                  <Text style={styles.optionTitle}>{a.title}</Text>
+                </TouchableOpacity>
+              ))}
+              {privacy && option('lock-closed', '#8B5CF6', 'Lock chat', 'Moves to Locked chats. Notifications show no name or message.', () => choose('LOCKED'))}
+              {privacy && option('eye-off', '#F59E0B', 'Hide chat', 'Removed from your chats. No notifications at all.', () => choose('HIDDEN'))}
               {isProtected && option('lock-open', '#10B981', 'Move back to chats', 'Removes the lock or hide from this chat.',
                 () => run(() => unprotectChat(chat!.id), () => onClose(true)))}
               {busy && <ActivityIndicator color={COLORS.primary} />}

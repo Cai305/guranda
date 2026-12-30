@@ -1,5 +1,6 @@
-// The finished poster, and everywhere it can go: a chat, the event it's for,
-// your story or profile, your gallery, or out of the app.
+// A finished picture (a poster or a Guranda screenshot), and everywhere it can
+// go: a chat, the event it's for, your status or a post, your profile picture,
+// your gallery, or out of the app.
 import React, { useEffect, useState } from 'react';
 import { Platform, View, Text, TouchableOpacity, StyleSheet, Image, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -13,6 +14,7 @@ import { fetchApi, uploadImage } from '../../utils/api';
 import { sendEventToChat, sendToChat } from '../../utils/sendToChat';
 import ChatPickerSheet, { PickedChat } from '../../components/ChatPickerSheet';
 import { toast } from '../../components/Toast';
+import ProfilePictureSheet from '../../components/ProfilePictureSheet';
 import { returnWithResult } from '../../navigation/returnWithResult';
 
 // expo-media-library has no web implementation, and its newer API no longer
@@ -20,10 +22,10 @@ import { returnWithResult } from '../../navigation/returnWithResult';
 const MediaLibrary: typeof MediaLibraryType | null =
   Platform.OS !== 'web' ? require('expo-media-library/legacy') : null;
 
-const download = (uri: string) => {
+const download = (uri: string, name: string) => {
   const a = document.createElement('a');
   a.href = uri;
-  a.download = 'poster.png';
+  a.download = name;
   a.click();
 };
 
@@ -34,7 +36,11 @@ export default function PosterResultScreen({ navigation, route }: any) {
   const { COLORS } = theme;
   const { user } = useAuth();
   const { socket } = useSocket();
-  const { imageUri, sendToChatId, sendToName, eventId } = route.params ?? {};
+  const { imageUri, sendToChatId, sendToName, eventId, kind } = route.params ?? {};
+  const screenshot = kind === 'screenshot';
+  const noun = screenshot ? 'screenshot' : 'poster';
+  const fileName = screenshot ? 'guranda-screenshot.png' : 'poster.png';
+  const [asProfile, setAsProfile] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [picking, setPicking] = useState(false);
   const [sentTo, setSentTo] = useState<string[]>([]);
@@ -88,10 +94,10 @@ export default function PosterResultScreen({ navigation, route }: any) {
 
   const save = () =>
     attempt('save', "Couldn't save", async () => {
-      if (Platform.OS === 'web') return download(imageUri);
+      if (Platform.OS === 'web') return download(imageUri, fileName);
       if (!MediaLibrary) return;
       const { status } = await MediaLibrary.requestPermissionsAsync(true);
-      if (status !== 'granted') throw new Error('Allow photo library access to save your poster.');
+      if (status !== 'granted') throw new Error(`Allow photo library access to save your ${noun}.`);
       await MediaLibrary.saveToLibraryAsync(imageUri);
       toast.success('Saved to your photos');
     });
@@ -99,13 +105,13 @@ export default function PosterResultScreen({ navigation, route }: any) {
   const share = async () => {
     try {
       if (Platform.OS !== 'web') {
-        await Sharing.shareAsync(imageUri, { mimeType: 'image/png', dialogTitle: 'Share your poster' });
+        await Sharing.shareAsync(imageUri, { mimeType: 'image/png', dialogTitle: `Share your ${noun}` });
         return;
       }
-      const file = new File([await (await fetch(imageUri)).blob()], 'poster.png', { type: 'image/png' });
+      const file = new File([await (await fetch(imageUri)).blob()], fileName, { type: 'image/png' });
       const browser = navigator as any;
       if (browser.canShare?.({ files: [file] })) await browser.share({ files: [file] });
-      else download(imageUri);
+      else download(imageUri, fileName);
     } catch (e) {
       // Closing the share sheet is not a failure.
       if (e instanceof Error && e.name !== 'AbortError') Alert.alert("Couldn't share", e.message);
@@ -134,10 +140,10 @@ export default function PosterResultScreen({ navigation, route }: any) {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: COLORS.background }]} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconBtn} accessibilityLabel="Keep editing">
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconBtn} accessibilityLabel={screenshot ? 'Back' : 'Keep editing'}>
           <Ionicons name="chevron-back" size={26} color={COLORS.text} />
         </TouchableOpacity>
-        <Text style={[styles.title, { color: COLORS.text }]}>Your Poster</Text>
+        <Text style={[styles.title, { color: COLORS.text }]}>{screenshot ? 'Guranda screenshot' : 'Your Poster'}</Text>
         <TouchableOpacity onPress={() => navigation.popToTop()} style={styles.iconBtn} accessibilityLabel="Close">
           <Ionicons name="close" size={26} color={COLORS.text} />
         </TouchableOpacity>
@@ -154,9 +160,10 @@ export default function PosterResultScreen({ navigation, route }: any) {
         {canSetEventPoster &&
           button(eventPosterSet ? 'On your event' : "Use as the event's poster", 'ticket-outline', useForEvent, false, busy === 'event', eventPosterSet)}
         <View style={styles.row}>
-          {button('Story', 'add-circle-outline', () => navigation.navigate('CreateStory', { prefilledImageUri: imageUri }))}
+          {button(screenshot ? 'Status' : 'Story', 'add-circle-outline', () => navigation.navigate('CreateStory', { prefilledImageUri: imageUri }))}
           {button('Post', 'image-outline', () => navigation.navigate('CreatePost', { prefilledImageUri: imageUri }))}
         </View>
+        {button('Profile picture', 'person-circle-outline', () => setAsProfile(true))}
         <View style={styles.row}>
           {button('Save', 'download-outline', save, false, busy === 'save')}
           {button('Share', 'share-outline', share)}
@@ -165,10 +172,11 @@ export default function PosterResultScreen({ navigation, route }: any) {
 
       <ChatPickerSheet
         visible={picking}
-        title={eventId ? 'Send poster and event to' : 'Send poster to'}
+        title={eventId ? 'Send poster and event to' : `Send ${noun} to`}
         onClose={() => setPicking(false)}
         onPick={(chat) => { setPicking(false); send(chat); }}
       />
+      <ProfilePictureSheet imageUri={asProfile ? imageUri : null} onClose={() => setAsProfile(false)} />
     </SafeAreaView>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Share, Modal, Alert, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Share, Modal, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
@@ -13,6 +13,7 @@ import { GiftCatalogItem } from '../../components/gifts/GiftSheet';
 import { formatCurrency } from '../../utils/format';
 import VideoPlayer from '../../components/VideoPlayer';
 import { getCachedUri } from '../../utils/mediaCache';
+import ChatInput from '../../components/chat/ChatInput';
 
 interface ResolvedMedia {
   url: string;
@@ -396,13 +397,12 @@ export default function VideoPlayerScreen({ navigation, route }: any) {
           <Text style={styles.commentsTitle}>{video._count?.comments ?? comments.length} Comments</Text>
         </View>
         <View style={styles.commentInput}>
-          <TextInput
+          <ChatInput onSend={postComment}
             style={styles.commentField}
             placeholder="Add a comment…"
             placeholderTextColor={COLORS.textMuted}
             value={comment}
             onChangeText={setComment}
-            multiline
           />
           <TouchableOpacity style={styles.commentSend} onPress={postComment} disabled={posting || !comment.trim()}>
             {posting ? <ActivityIndicator color={COLORS.primary} size="small" /> : <Ionicons name="send" size={18} color={comment.trim() ? COLORS.primary : COLORS.textMuted} />}

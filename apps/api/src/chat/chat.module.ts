@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ChatGateway } from './chat.gateway';
 import { ChatController } from './chat.controller';
 import { ChatService } from './chat.service';
+import { SelfDestructService } from './self-destruct.service';
 import { ChatPrivacyService } from './chat-privacy.service';
 import { ChatPrivacyController } from './chat-privacy.controller';
 import { ChatAiToolsProvider } from './chat-ai-tools.provider';
@@ -21,6 +22,7 @@ import { AchievementsModule } from '../achievements/achievements.module';
     ChatGateway,
     ChatService,
     ChatPrivacyService,
+    SelfDestructService,
     ChatAiService,
     ChatAiToolsProvider,
     CallService,

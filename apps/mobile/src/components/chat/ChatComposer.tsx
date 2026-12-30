@@ -8,6 +8,7 @@ import EmojiPicker from '../EmojiPicker';
 import GifPicker from '../GifPicker';
 import VemojiPicker from '../VemojiPicker';
 import CustomEmoji from '../live/CustomEmoji';
+import ChatInput from './ChatInput';
 
 // The single message-composer bar used by ChatScreen (private/group/channel
 // chat) — every other real-time chat-style surface in the app (AI chat, live
@@ -70,9 +71,10 @@ export default function ChatComposer({
   const styles = useThemedStyles(({ COLORS }) => ({
     inputContainer: {
       flexDirection: 'row',
-      padding: 10,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
       alignItems: 'flex-end',
-      gap: 8,
+      gap: 6,
       backgroundColor: COLORS.background,
     },
     inputPill: {
@@ -80,7 +82,7 @@ export default function ChatComposer({
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: COLORS.surface,
-      borderRadius: 22,
+      borderRadius: 19,
       borderWidth: 1,
       borderColor: COLORS.border,
       paddingLeft: 8,
@@ -107,16 +109,12 @@ export default function ChatComposer({
     input: {
       flex: 1,
       color: COLORS.text,
-      paddingVertical: 10,
-      paddingHorizontal: 6,
-      fontSize: 15,
-      maxHeight: 100,
     },
     sendButton: {
       backgroundColor: COLORS.primary,
-      width: 46,
-      height: 46,
-      borderRadius: 23,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       justifyContent: 'center',
       alignItems: 'center',
     },
@@ -139,8 +137,8 @@ export default function ChatComposer({
       borderRadius: 24,
       borderWidth: 1,
       borderColor: COLORS.border,
-      paddingVertical: 12,
-      paddingHorizontal: 16,
+      paddingVertical: 8,
+      paddingHorizontal: 14,
     },
     recordingDot: {
       width: 10,
@@ -154,9 +152,9 @@ export default function ChatComposer({
     },
     recordingSendBtn: {
       backgroundColor: COLORS.primary,
-      width: 46,
-      height: 46,
-      borderRadius: 23,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       justifyContent: 'center',
       alignItems: 'center',
     },
@@ -192,14 +190,12 @@ export default function ChatComposer({
           >
             <Ionicons name={showEmojiPicker ? 'close-circle' : 'happy-outline'} size={18} color={COLORS.textMuted} />
           </TouchableOpacity>
-          <TextInput
+          <ChatInput onSend={onSend}
             style={styles.input}
             placeholder={placeholder}
             placeholderTextColor={COLORS.textMuted}
             value={value}
             onChangeText={onChangeText}
-            onSubmitEditing={onSend}
-            multiline
             ref={inputRef}
             selection={selection}
           />
@@ -248,7 +244,7 @@ export default function ChatComposer({
           {uploading || sending ? (
             <ActivityIndicator size="small" color="#FFF" />
           ) : (
-            <Ionicons name={showSendIcon ? 'send' : 'mic'} size={20} color="#FFF" />
+            <Ionicons name={showSendIcon ? 'send' : 'mic'} size={18} color="#FFF" />
           )}
         </TouchableOpacity>
       </View>

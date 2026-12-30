@@ -18,6 +18,9 @@ import { ChatPrivacyService } from './chat-privacy.service';
 import { CallService } from '../calls/call.service';
 import { sendCategorizedPush } from '../common/push';
 import { cardNotificationText } from './card-text';
+import { Cron } from '@nestjs/schedule';
+import { SelfDestructService } from './self-destruct.service';
+import { secretLabel, type SelfDestructRule } from './self-destruct';
 import { NotificationsService } from '../notifications/notifications.service';
 import { BlocksService } from '../blocks/blocks.service';
 import {
@@ -88,6 +91,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     private blocks: BlocksService,
     private chatAi: ChatAiService,
     private privacy: ChatPrivacyService,
+    private readonly selfDestruct: SelfDestructService,
   ) {}
 
   // No valid login token, no connection.
@@ -290,6 +294,17 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     }
   }
 
+  /** A message arrived while its chat was open: move the read position now. */
+  @SubscribeMessage('mark_read')
+  async handleMarkRead(@MessageBody() data: { chatId: string; userId: string }) {
+    try {
+      await this.chatService.markRead(data.chatId, data.userId);
+      this.notifyRead(data.chatId, data.userId);
+    } catch {
+      // Not a member (a shared chat, a channel): there's no read position to move.
+    }
+  }
+
   // Ephemeral, no persistence — same "just relay it" shape as call_reaction.
   // client.to() (not this.server.to()) so the typer never gets their own
   // event echoed back.
@@ -322,8 +337,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
   ): Promise<void> {
     try {
-      const saved = await this.sendAndDeliver(dto.senderId, dto.chatId, dto.content, dto.mediaUrl, dto.replyToId);
-      if (this.chatAi.mentionsAi(dto.content)) {
+      // Echoed back so the sender's screen can swap its instant bubble for the saved one.
+      const clientId = typeof dto.clientId === 'string' ? dto.clientId.slice(0, 64) : undefined;
+      const saved = await this.sendAndDeliver(dto.senderId, dto.chatId, dto.content, dto.mediaUrl, dto.replyToId, dto.selfDestruct, clientId);
+      // The AI is never shown a disappearing message.
+      if (!dto.selfDestruct && this.chatAi.mentionsAi(dto.content)) {
         // Not awaited: the message is already delivered; the answer follows.
         void this.answerInChat(client, saved);
       }
@@ -331,6 +349,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       console.error('Failed to save message:', e);
       client.emit('message_error', {
         chatId: dto.chatId,
+        clientId: dto.clientId,
         message: e?.message || 'Failed to send message',
       });
     }
@@ -343,12 +362,17 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
     content: string,
     mediaUrl?: string,
     replyToId?: string,
+    selfDestruct?: SelfDestructRule,
+    clientId?: string,
   ) {
-    const saved = await this.chatService.sendMessage(callerId, chatId, content, mediaUrl, replyToId);
-    this.broadcastNewMessage(chatId, saved);
+    const saved = await this.chatService.sendMessage(callerId, chatId, content, mediaUrl, replyToId, false, selfDestruct);
+    this.broadcastNewMessage(chatId, { ...saved, clientId });
     // saved.senderId, not callerId: a delegate sends as the chat's owner and
     // must never be named in a notification.
-    this.notifyChatMembers(chatId, saved.senderId, content, mediaUrl).catch((e) =>
+    // A notification is stored and shown on lock screens, so it never repeats
+    // what is meant to disappear.
+    const secret = !!(saved.maxViews || saved.expiresAt);
+    this.notifyChatMembers(chatId, saved.senderId, secret ? secretLabel(saved) : content, secret ? undefined : mediaUrl).catch((e) =>
       console.error('Failed to push-notify chat members:', e),
     );
     return saved;
@@ -431,6 +455,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
   broadcastNewMessage(chatId: string, message: {
     id: string; chatId: string; senderId: string; content: string;
     mediaUrl?: string | null; replyToId?: string | null; replyTo?: any; createdAt: Date; isAiGenerated?: boolean;
+    maxViews?: number | null; expiresAt?: Date | null; secret?: ChatMessageDto['secret']; clientId?: string;
   }) {
     const responseDto: ChatMessageDto = {
       id: message.id,
@@ -442,8 +467,20 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
       replyTo: message.replyTo,
       createdAt: message.createdAt,
       isAiGenerated: message.isAiGenerated,
+      maxViews: message.maxViews || undefined,
+      expiresAt: message.expiresAt || undefined,
+      secret: message.secret,
+      clientId: message.clientId,
     };
     this.server.to(chatId).emit('new_message', responseDto);
+  }
+
+  /** Wipes what has run out of time and clears it from open screens. */
+  @Cron('*/30 * * * * *')
+  async expireMessages() {
+    for (const gone of await this.selfDestruct.sweep()) {
+      this.server.to(gone.chatId).emit('message_expired', gone);
+    }
   }
 
   private async notifyChatMembers(

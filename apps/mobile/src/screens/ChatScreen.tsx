@@ -1,5 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, KeyboardAvoidingView, Platform, Image, ImageBackground, ActivityIndicator, Alert, Modal, ScrollView, Switch } from 'react-native';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Image, ImageBackground, ActivityIndicator, Alert, Modal, ScrollView, Switch, Pressable, AppState } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import SelfDestructSheet from '../components/chat/SelfDestructSheet';
+import { SecretContent, SecretViewer, type Opened } from '../components/chat/SecretMessage';
+import { SelfDestructRule, describeRule, isDisappearing, isGone, timeLeft } from '../utils/selfDestruct';
+import { messagePreview, parseCard } from '../utils/messagePreview';
+import { toast } from '../components/Toast';
+import ChatThread, { threadKey, type ThreadHandle, type ThreadMessage } from '../components/chat/ChatThread';
+import ChatInput from '../components/chat/ChatInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
@@ -69,9 +77,10 @@ function formatClockTime(date?: Date | string): string {
 // original remote `url` still drives isVideo/isAudio detection and the
 // full-screen viewer (onOpen) — only the bubble's own render source swaps
 // to the cached local file once useCachedChatMedia resolves it.
-function MediaBubble({ url, mine, onOpen }: { url: string; mine: boolean; onOpen: (url: string, isVideo: boolean) => void }) {
+function MediaBubble({ url, mine, onOpen, noCache }: { url: string; mine: boolean; onOpen: (url: string, isVideo: boolean) => void; noCache?: boolean }) {
   const isVideo = isVideoUrl(url);
-  const cachedUrl = useCachedChatMedia(url);
+  // A disappearing attachment is never kept on the device.
+  const cachedUrl = useCachedChatMedia(noCache ? null : url);
   const player = useVideoPlayer(isVideo ? (cachedUrl ?? url) : null, p => { p.loop = false; });
 
   if (isAudioUrl(url)) return <VoiceMessageBubble uri={url} mine={mine} />;
@@ -119,7 +128,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const [messagesLoading, setMessagesLoading] = useState(true);
   const [inputText, setInputText] = useState('');
   const [uploadingMedia, setUploadingMedia] = useState(false);
-  const [viewerMedia, setViewerMedia] = useState<{ url: string; isVideo: boolean } | null>(null);
+  const [viewerMedia, setViewerMedia] = useState<{ url: string; isVideo: boolean; keepable?: boolean } | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showGifPicker, setShowGifPicker] = useState(false);
   const [showVemojiPicker, setShowVemojiPicker] = useState(false);
@@ -132,6 +141,55 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const [emojiBurst, setEmojiBurst] = useState<{ type: VemojiType; nonce: number } | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessageDto | null>(null);
   const [actionSheetMessage, setActionSheetMessage] = useState<ChatMessageDto | null>(null);
+  // Disappearing messages: the rule applied to what is sent next.
+  const [selfDestruct, setSelfDestruct] = useState<SelfDestructRule | null>(null);
+  const [showDestructSheet, setShowDestructSheet] = useState(false);
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [clock, setClock] = useState(0);
+  const canDisappear = ['DIRECT', 'GROUP'].includes(String(roomType).toUpperCase());
+  const rule = canDisappear && selfDestruct ? selfDestruct : undefined;
+  // Keys of messages that just arrived, so the thread can ease them in.
+  const freshRef = useRef(new Set<string>());
+  const pendingText = useRef(new Map<string, string>());
+  const threadRef = useRef<ThreadHandle>(null);
+  const renderRef = useRef<(message: ThreadMessage) => React.ReactNode>(() => null);
+  // A sent message is on screen at once, with a clock, until the server confirms it.
+  const emitMessage = (message: ChatMessageDto) => {
+    if (!socket) return;
+    const clientId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const outgoing = { ...message, selfDestruct: rule, clientId };
+    // A private file can't be previewed until the server signs a link for it.
+    if (!message.mediaUrl?.startsWith('secret:')) {
+      const quoted = replyingTo;
+      const instant: ThreadMessage = {
+        ...message,
+        clientId,
+        pending: true,
+        createdAt: new Date(),
+        replyTo: quoted?.id ? {
+          id: quoted.id,
+          senderId: quoted.senderId,
+          senderName: quoted.senderId === user?.userId ? (user?.username ?? 'You') : String(roomType).toUpperCase() === 'DIRECT' ? roomName : ((quoted as ThreadMessage).senderName ?? ''),
+          content: isDisappearing(quoted) ? '⏳ Disappearing message' : quoted.content,
+          mediaUrl: isDisappearing(quoted) ? undefined : quoted.mediaUrl,
+        } : undefined,
+        ...(rule && 'views' in rule
+          ? { content: '', mediaUrl: undefined, secret: { kind: message.content.startsWith('{') ? 'file' : 'text', maxViews: rule.views, viewsUsed: 0, openedBy: 0 } as const }
+          : rule ? { expiresAt: new Date(Date.now() + rule.seconds * 1000) } : {}),
+      };
+      freshRef.current.add(clientId);
+      setMessages((prev) => [...prev, instant]);
+    }
+    if (message.content && !message.content.startsWith('{') && !parseVemojiMessage(message.content)) pendingText.current.set(clientId, message.content);
+    socket.emit('send_message', outgoing);
+  };
+  // Tells the server (and so the sender) that what's on screen has been read.
+  const markReadNow = () => {
+    if (!socket || !canDisappear || !navigation.isFocused() || AppState.currentState !== 'active') return;
+    socket.emit('mark_read', { chatId: roomId });
+  };
+  useEffect(() => { setSelfDestruct(null); setOpened(null); setMessages([]); setMessagesLoading(true); setOtherReadAt(null); }, [roomId]);
   const [editingMessage, setEditingMessage] = useState<ChatMessageDto | null>(null);
   const [forwardTarget, setForwardTarget] = useState<ChatMessageDto | null>(null);
   const [forwardChats, setForwardChats] = useState<any[]>([]);
@@ -164,7 +222,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const [searchResults, setSearchResults] = useState<ChatMessageDto[]>([]);
   const [searching, setSearching] = useState(false);
   const typingTimeoutRef = useRef<any>(null);
-  const flatListRef = useRef<FlatList>(null);
+  const lastTypingRef = useRef(0);
   const { socket, onlineUsers, activityLabels } = useSocket();
   const voiceRecorder = useVoiceRecorder();
   const { playSound } = useLiveSound();
@@ -185,6 +243,13 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
         : formatLastSeen(targetProfile?.lastSeenAt ?? null);
   const isMuted = !!mutedUntil && new Date(mutedUntil) > new Date();
   const isDirectWithReadReceipt = !!targetUserId;
+  // Everything a row shows that isn't in the message itself.
+  const rowVersion = useMemo(
+    () => ({}),
+    [user?.userId, openingId, otherReadAt, clock, roomName, targetUserId, isProtected, theme, socket],
+  );
+
+  useFocusEffect(React.useCallback(() => { markReadNow(); }, [socket, roomId]));
 
   useFocusEffect(
     React.useCallback(() => {
@@ -208,29 +273,49 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     }, [navigation])
   );
 
+  // Countdowns tick, and a message past its time leaves the screen.
+  const counting = messages.some((x) => x.expiresAt && !x.destroyed);
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => setClock((n) => n + 1), 20_000);
+    return () => clearInterval(timer);
+  }, [counting]);
+
   useEffect(() => {
     // 1. Fetch historical messages
-    setMessagesLoading(true);
     const showHistory = async (request: RequestInit) => {
       const res = await fetchApi(`/chats/${roomId}/messages`, request);
       const data = await res.json();
       // Locked from another device, or the unlock ran out: ask for the PIN.
       if (res.status === 403 && data?.code === 'CHAT_LOCKED') await markProtected(roomId);
-      if (Array.isArray(data)) setMessages(data);
+      if (!Array.isArray(data)) return;
+      setMessages((prev) => {
+        const known = new Map(prev.filter((p: ThreadMessage) => p.id).map((p: ThreadMessage) => [p.id, p]));
+        const merged: ThreadMessage[] = data.map((d: ThreadMessage) => {
+          const before = known.get(d.id) as ThreadMessage | undefined;
+          return before?.clientId ? { ...d, clientId: before.clientId } : d;
+        });
+        // Still on its way out: keep showing it.
+        const waiting = prev.filter((p: ThreadMessage) => p.pending && !merged.some((d) => d.senderId === p.senderId && d.content === p.content && new Date(d.createdAt as Date) >= new Date(+new Date(p.createdAt as Date) - 5000)));
+        return [...merged, ...waiting];
+      });
     };
+    const fresher = (): RequestInit => (isProtected ? privacyRequest() : { headers: { 'Cache-Control': 'refresh' } });
     const request: RequestInit = privacyRequest();
     showHistory(request)
       .finally(() => setMessagesLoading(false))
       // That may have been the saved copy: ask again for anything that arrived since.
-      .then(() => showHistory({ ...request, headers: { ...request.headers, 'Cache-Control': 'no-cache' } }))
+      .then(() => showHistory(fresher()))
       .catch(console.error);
 
     if (!socket) return;
 
     const joinRoom = () => socket.emit('join_room', { chatId: roomId, unlockToken: unlockToken() ?? undefined });
     joinRoom();
-    // A locked chat is not rejoined by the server after a reconnect.
-    socket.on('connect', joinRoom);
+    // A locked chat is not rejoined by the server after a reconnect, and
+    // anything sent while the line was down has to be fetched.
+    const reconnected = () => { joinRoom(); showHistory(fresher()).catch(() => {}); };
+    socket.on('connect', reconnected);
 
     const messageHandler = (msg: ChatMessageDto) => {
       // The socket connection is shared app-wide and this client stays
@@ -240,7 +325,21 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       // into) would incorrectly append to whichever room screen happens to
       // be mounted right now.
       if (msg.chatId !== roomId) return;
-      setMessages((prev) => [...prev, msg]);
+      const incoming = msg as ThreadMessage;
+      freshRef.current.add(threadKey(incoming));
+      setMessages((prev: ThreadMessage[]) => {
+        // My own message coming back takes the instant bubble's place.
+        const at = prev.findIndex((p) => (incoming.clientId && p.clientId === incoming.clientId) || (incoming.id && p.id === incoming.id));
+        if (at < 0) return [...prev, incoming];
+        const next = prev.slice();
+        next[at] = incoming;
+        return next;
+      });
+      if (incoming.clientId) pendingText.current.delete(incoming.clientId);
+      if (msg.senderId !== user?.userId) {
+        setPeerTyping(false);
+        markReadNow();
+      }
       // Fires for the sender too (the room broadcast echoes back), so this
       // one handler covers both sending and receiving a vemoji reaction.
       const vemojiType = parseVemojiMessage(msg.content);
@@ -267,8 +366,15 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       });
     };
 
-    const errorHandler = (data: { chatId?: string; message: string }) => {
+    const errorHandler = (data: { chatId?: string; clientId?: string; message: string }) => {
       if (data.chatId && data.chatId !== roomId) return;
+      if (data.clientId) {
+        // It never went: take the bubble away and hand the words back.
+        const words = pendingText.current.get(data.clientId);
+        pendingText.current.delete(data.clientId);
+        setMessages((prev: ThreadMessage[]) => prev.filter((p) => !(p.pending && p.clientId === data.clientId)));
+        if (words) setInputText((current) => current || words);
+      }
       Alert.alert('Error', data.message || 'Something went wrong');
     };
 
@@ -292,6 +398,21 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     socket.on('new_message', messageHandler);
     socket.on('message_updated', updateHandler);
     socket.on('message_deleted', deleteHandler);
+    const expiredHandler = (data: { id: string; chatId: string }) => {
+      if (data.chatId !== roomId) return;
+      setMessages((prev) => prev.map((x) => (x.id === data.id ? { ...x, content: '', mediaUrl: undefined, secret: undefined, destroyed: true } : x)));
+    };
+    const openedHandler = (data: { id: string; chatId: string; userId: string; viewsUsed: number; destroyed: boolean }) => {
+      if (data.chatId !== roomId) return;
+      setMessages((prev) => prev.map((x) => {
+        if (x.id !== data.id || !x.secret) return x;
+        if (data.destroyed) return { ...x, secret: undefined, destroyed: true };
+        const viewsUsed = data.userId === user?.userId ? data.viewsUsed : x.secret.viewsUsed;
+        return { ...x, secret: { ...x.secret, viewsUsed, openedBy: Math.max(1, x.secret.openedBy) } };
+      }));
+    };
+    socket.on('message_expired', expiredHandler);
+    socket.on('message_opened', openedHandler);
     socket.on('message_error', errorHandler);
     socket.on('user_typing', typingHandler);
     const aiHandler = (data: { chatId: string; thinking: boolean }) => {
@@ -304,10 +425,12 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     socket.on('message_unpinned', pinChangeHandler);
 
     return () => {
-      socket.off('connect', joinRoom);
+      socket.off('connect', reconnected);
       socket.off('new_message', messageHandler);
       socket.off('message_updated', updateHandler);
       socket.off('message_deleted', deleteHandler);
+      socket.off('message_expired', expiredHandler);
+      socket.off('message_opened', openedHandler);
       socket.off('message_error', errorHandler);
       socket.off('user_typing', typingHandler);
       socket.off('ai_thinking', aiHandler);
@@ -326,7 +449,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       .then(setPinnedMessages)
       .catch(() => {});
     if (targetUserId) {
-      fetchApi(`/chats/${roomId}/read-state`)
+      fetchApi(`/chats/${roomId}/read-state`, { headers: { 'Cache-Control': 'no-cache' } })
         .then(r => (r.ok ? r.json() : null))
         .then(d => setOtherReadAt(d?.otherReadAt ?? null))
         .catch(() => {});
@@ -419,7 +542,10 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const handleInputChange = (text: string) => {
     setInputText(text);
     if (!socket || !user?.userId) return;
-    socket.emit('typing', { chatId: roomId, userId: user.userId, isTyping: true });
+    if (Date.now() - lastTypingRef.current > 1500) {
+      lastTypingRef.current = Date.now();
+      socket.emit('typing', { chatId: roomId, userId: user.userId, isTyping: true });
+    }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
       socket.emit('typing', { chatId: roomId, userId: user.userId, isTyping: false });
@@ -458,7 +584,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       replyToId: replyingTo?.id,
     };
 
-    socket.emit('send_message', newMsg);
+    emitMessage(newMsg);
     setInputText('');
     setReplyingTo(null);
 
@@ -480,7 +606,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const sendMediaUrl = (mediaUrl: string) => {
     if (!socket || !user?.userId) return;
     const newMsg: ChatMessageDto = { chatId: roomId, senderId: user.userId, content: '', mediaUrl, replyToId: replyingTo?.id };
-    socket.emit('send_message', newMsg);
+    emitMessage(newMsg);
     setReplyingTo(null);
   };
 
@@ -497,7 +623,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
 
     try {
       setUploadingMedia(true);
-      const uploaded = await uploadMedia(asset.uri, kind);
+      const uploaded = await uploadMedia(asset.uri, kind, { secret: !!rule });
       sendMediaUrl(uploaded.url);
     } catch (e: any) {
       Alert.alert('Upload failed', e.message || 'Could not send that file. Please try again.');
@@ -509,7 +635,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const sendFileCard = (file: FileCardData) => {
     if (!socket || !user?.userId) return;
     const newMsg: ChatMessageDto = { chatId: roomId, senderId: user.userId, content: encodeFileCard(file), replyToId: replyingTo?.id };
-    socket.emit('send_message', newMsg);
+    emitMessage(newMsg);
     setReplyingTo(null);
   };
 
@@ -521,7 +647,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
 
     try {
       setUploadingMedia(true);
-      const uploaded = await uploadMedia(asset.uri, 'document', { name: asset.name, mimeType: asset.mimeType ?? undefined });
+      const uploaded = await uploadMedia(asset.uri, 'document', { name: asset.name, mimeType: asset.mimeType ?? undefined, secret: !!rule });
       sendFileCard({ url: uploaded.url, name: asset.name, size: asset.size ?? 0, mimeType: asset.mimeType ?? 'application/octet-stream' });
     } catch (e: any) {
       Alert.alert('Upload failed', e.message || 'Could not send that file. Please try again.');
@@ -552,7 +678,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
 
     try {
       setUploadingMedia(true);
-      const uploaded = await uploadMedia(asset.uri, kind);
+      const uploaded = await uploadMedia(asset.uri, kind, { secret: !!rule });
       sendMediaUrl(uploaded.url);
     } catch (e: any) {
       Alert.alert('Upload failed', e.message || 'Could not send that. Please try again.');
@@ -567,7 +693,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       if (!result) return;
       try {
         setUploadingMedia(true);
-        const uploaded = await uploadMedia(result.uri, 'audio');
+        const uploaded = await uploadMedia(result.uri, 'audio', { secret: !!rule });
         sendMediaUrl(uploaded.url);
       } catch (e: any) {
         Alert.alert('Upload failed', e.message || 'Could not send that voice message.');
@@ -905,6 +1031,22 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
           },
         ]
       : []),
+    ...(canDisappear
+      ? [{
+          key: 'disappear',
+          label: 'Disappear',
+          renderIcon: () => <Ionicons name="timer-outline" size={30} color="#06B6D4" />,
+          onPress: () => { closeOtherPickers(); setShowDestructSheet(true); },
+        }]
+      : []),
+    ...(['DIRECT', 'GROUP', 'PUBLIC'].includes(String(roomType).toUpperCase()) && !sharedByUserId
+      ? [{
+          key: 'screenshot',
+          label: 'Screenshot',
+          renderIcon: () => <Ionicons name="camera-outline" size={30} color="#DB2777" />,
+          onPress: () => { closeOtherPickers(); navigation.navigate('GurandaShot', { chatId: roomId, chatName: roomName, locked: isProtected }); },
+        }]
+      : []),
     {
       key: 'wallpaper',
       label: 'Wallpaper',
@@ -990,10 +1132,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
 
   const jumpToSearchResult = (message: ChatMessageDto) => {
     setShowSearchModal(false);
-    const index = messages.findIndex(m => m.id === message.id);
-    if (index >= 0) {
-      flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.4 });
-    } else {
+    if (!message.id || !threadRef.current?.toMessage(message.id)) {
       Alert.alert('Older message', 'This message is further back — scroll up to find it.');
     }
   };
@@ -1001,7 +1140,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const sendVemoji = (type: VemojiType) => {
     if (!socket || !user?.userId) return;
     const newMsg: ChatMessageDto = { chatId: roomId, senderId: user.userId, content: encodeVemojiMessage(type), replyToId: replyingTo?.id };
-    socket.emit('send_message', newMsg);
+    emitMessage(newMsg);
     setShowVemojiPicker(false);
     setReplyingTo(null);
   };
@@ -1142,6 +1281,23 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     });
   };
 
+  const openSecret = async (message: ChatMessageDto) => {
+    if (openingId || !message.id) return;
+    setOpeningId(message.id);
+    try {
+      const res = await fetchApi(`/chats/messages/${message.id}/view`, { method: 'POST', ...privacyRequest() });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message || 'Please try again.');
+      setOpened(data);
+      setMessages((prev) => prev.map((x) => (x.id !== message.id || !x.secret ? x
+        : data.destroyed ? { ...x, secret: undefined, destroyed: true } : { ...x, secret: { ...x.secret, viewsUsed: data.viewsUsed } })));
+    } catch (e: any) {
+      Alert.alert("Couldn't open it", e.message);
+    } finally {
+      setOpeningId(null);
+    }
+  };
+
   const renderMessage = ({ item }: { item: ChatMessageDto }) => {
     const isAi = item.isAiGenerated || item.senderId === 'bot';
     const isMe = !isAi && item.senderId === user?.userId;
@@ -1152,6 +1308,32 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
           <Ionicons name="ban-outline" size={13} color={isMe ? 'rgba(255,255,255,0.7)' : COLORS.textMuted} />
           <Text style={[styles.deletedText, isMe && { color: 'rgba(255,255,255,0.7)' }]}>This message was deleted</Text>
         </View>
+      );
+    }
+    const side = isMe ? styles.myMessage : styles.theirMessage;
+    if (isGone(item)) {
+      return (
+        <View style={[styles.messageBubble, side, styles.deletedBubble]}>
+          <Ionicons name="timer-outline" size={13} color={isMe ? 'rgba(255,255,255,0.7)' : COLORS.textMuted} />
+          <Text style={[styles.deletedText, isMe && { color: 'rgba(255,255,255,0.7)' }]}>This message self-destructed</Text>
+        </View>
+      );
+    }
+    if (item.secret) {
+      const color = isMe ? '#FFF' : COLORS.text;
+      return (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={[styles.messageBubble, side]}
+          onPress={!isMe && item.secret.viewsUsed < item.secret.maxViews ? () => openSecret(item) : undefined}
+          onLongPress={() => item.id && setActionSheetMessage(item)}
+          accessibilityRole="button"
+        >
+          <SecretContent secret={item.secret} mine={isMe} color={color} busy={openingId === item.id} />
+          <View style={styles.metaRow}>
+            <Text style={[styles.metaTime, isMe && styles.metaTimeMine]}>{formatClockTime(item.createdAt)}</Text>
+          </View>
+        </TouchableOpacity>
       );
     }
     const vemojiType = parseVemojiMessage(item.content);
@@ -1180,9 +1362,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     const pollDraft = decodePollDraftCard(item.content, !!item.isAiGenerated);
     const electionCard = decodeElectionCard(item.content);
 
-    const replyPreviewText = item.replyTo
-      ? (parseVemojiMessage(item.replyTo.content) ? '🔥 Vemoji' : (item.replyTo.content || (item.replyTo.mediaUrl ? '📎 Attachment' : '')))
-      : '';
+    const replyPreviewText = item.replyTo ? messagePreview(item.replyTo.content, item.replyTo.mediaUrl) : '';
 
     if (rideCard) {
       return (
@@ -1265,7 +1445,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
         <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
           <FileMiniCard file={fileCard} />
           <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
-            {formatClockTime(item.createdAt)}
+            {item.expiresAt ? `⏳ ${timeLeft(item.expiresAt)} · ` : ''}{formatClockTime(item.createdAt)}
           </Text>
         </View>
       );
@@ -1378,7 +1558,8 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
               <MediaBubble
                 url={item.mediaUrl}
                 mine={isMe}
-                onOpen={(url, isVideo) => { if (!isAudioUrl(url)) setViewerMedia({ url, isVideo }); }}
+                noCache={!!item.expiresAt}
+                onOpen={(url, isVideo) => { if (!isAudioUrl(url)) setViewerMedia({ url, isVideo, keepable: !item.expiresAt }); }}
               />
             )}
             {!!item.content && (
@@ -1395,7 +1576,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
             </Text>
           )}
           <Text style={[styles.metaTime, isMe && !stickerOnly && styles.metaTimeMine, stickerOnly && styles.metaTimeOnMedia]}>
-            {formatClockTime(item.createdAt)}
+            {item.expiresAt ? `⏳ ${timeLeft(item.expiresAt)} · ` : ''}{formatClockTime(item.createdAt)}
           </Text>
           {isMe && (() => {
             // Group/public chats have no per-recipient read tracking today,
@@ -1404,9 +1585,9 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
             const seen = !isDirectWithReadReceipt || (!!otherReadAt && !!item.createdAt && new Date(item.createdAt) <= new Date(otherReadAt));
             return (
               <Ionicons
-                name={seen ? 'checkmark-done' : 'checkmark'}
+                name={(item as ThreadMessage).pending ? 'time-outline' : seen ? 'checkmark-done' : 'checkmark'}
                 size={14}
-                color={isDirectWithReadReceipt && seen ? '#22D3EE' : (stickerOnly ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.75)')}
+                color={!(item as ThreadMessage).pending && isDirectWithReadReceipt && seen ? '#22D3EE' : (stickerOnly ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.75)')}
                 style={{ marginLeft: 3 }}
               />
             );
@@ -1415,6 +1596,12 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       </TouchableOpacity>
     );
   };
+
+  // Cards can be held like any other message.
+  renderRef.current = (item) =>
+    item.id && !item.deletedAt && parseCard(item.content) ? (
+      <Pressable onLongPress={() => setActionSheetMessage(item)} delayLongPress={350}>{renderMessage({ item })}</Pressable>
+    ) : renderMessage({ item });
 
   const styles = useThemedStyles(({ COLORS }) => ({
     container: {
@@ -1554,9 +1741,10 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     },
     inputContainer: {
       flexDirection: 'row',
-      padding: 10,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
       alignItems: 'flex-end',
-      gap: 8,
+      gap: 6,
       backgroundColor: COLORS.background,
     },
     inputPill: {
@@ -1564,7 +1752,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: COLORS.surface,
-      borderRadius: 22,
+      borderRadius: 19,
       borderWidth: 1,
       borderColor: COLORS.border,
       paddingLeft: 8,
@@ -1636,16 +1824,12 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     input: {
       flex: 1,
       color: COLORS.text,
-      paddingVertical: 10,
-      paddingHorizontal: 6,
-      fontSize: 15,
-      maxHeight: 100,
     },
     sendButton: {
       backgroundColor: COLORS.primary,
-      width: 46,
-      height: 46,
-      borderRadius: 23,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       justifyContent: 'center',
       alignItems: 'center',
     },
@@ -1668,8 +1852,8 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       borderRadius: 24,
       borderWidth: 1,
       borderColor: COLORS.border,
-      paddingVertical: 12,
-      paddingHorizontal: 16,
+      paddingVertical: 8,
+      paddingHorizontal: 14,
     },
     recordingDot: {
       width: 10,
@@ -1998,7 +2182,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
             <TouchableOpacity style={styles.pinnedBar} onPress={() => setShowPinnedList(true)}>
               <Ionicons name="pin" size={14} color={COLORS.primary} />
               <Text style={styles.pinnedBarText} numberOfLines={1}>
-                {pinnedMessages[0].content || (pinnedMessages[0].mediaUrl ? 'Attachment' : 'Pinned message')}
+                {messagePreview(pinnedMessages[0].content, pinnedMessages[0].mediaUrl) || 'Pinned message'}
               </Text>
               {pinnedMessages.length > 1 && (
                 <Text style={styles.pinnedBarCount}>+{pinnedMessages.length - 1}</Text>
@@ -2008,28 +2192,27 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
 
           {(() => {
             const preset = findPreset(wallpaperUrl);
-            const list = messagesLoading ? (
+            const list = messagesLoading && !messages.length ? (
               <View style={{ flex: 1, justifyContent: 'center' }}>
                 <ActivityIndicator color={COLORS.primary} />
               </View>
+            ) : !messages.length ? (
+              <View style={{ flex: 1 }}>
+                <EmptyState
+                  icon="chatbubble-ellipses-outline"
+                  title="Say hi"
+                  subtitle={`This is the start of your conversation with ${roomName}.`}
+                />
+              </View>
             ) : (
-              <FlatList
-                ref={flatListRef}
-                data={messages}
-                keyExtractor={(item, index) => item.id || index.toString()}
-                renderItem={renderMessage}
-                contentContainerStyle={[styles.messageList, messages.length === 0 && { flex: 1 }]}
-                style={{ flex: 1 }}
-                onScrollToIndexFailed={() => {
-                  Alert.alert('Older message', 'This message is further back — scroll up to find it.');
-                }}
-                ListEmptyComponent={
-                  <EmptyState
-                    icon="chatbubble-ellipses-outline"
-                    title="Say hi"
-                    subtitle={`This is the start of your conversation with ${roomName}.`}
-                  />
-                }
+              <ChatThread
+                key={roomId}
+                ref={threadRef}
+                messages={messages}
+                renderRef={renderRef}
+                version={rowVersion}
+                fresh={freshRef.current}
+                myId={user?.userId}
               />
             );
             if (preset) {
@@ -2069,10 +2252,23 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
                   Replying to {replyingTo.isAiGenerated ? 'Guranda AI' : replyingTo.senderId === user?.userId ? 'yourself' : roomName}
                 </Text>
                 <Text style={styles.replyBarText} numberOfLines={1}>
-                  {parseVemojiMessage(replyingTo.content) ? '🔥 Vemoji' : (replyingTo.content || (replyingTo.mediaUrl ? '📎 Attachment' : ''))}
+                  {isDisappearing(replyingTo) ? '⏳ Disappearing message' : messagePreview(replyingTo.content, replyingTo.mediaUrl)}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setReplyingTo(null)} style={styles.replyBarClose}>
+                <Ionicons name="close" size={18} color={COLORS.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {!!rule && !editingMessage && (
+            <View style={styles.replyBar}>
+              <Ionicons name="timer-outline" size={18} color={COLORS.primary} />
+              <TouchableOpacity style={{ flex: 1, marginLeft: 8 }} onPress={() => setShowDestructSheet(true)}>
+                <Text style={styles.replyBarSender}>{describeRule(rule)}</Text>
+                <Text style={styles.replyBarText} numberOfLines={1}>Applies to what you send now</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setSelfDestruct(null)} style={styles.replyBarClose} accessibilityLabel="Turn off disappearing messages">
                 <Ionicons name="close" size={18} color={COLORS.textMuted} />
               </TouchableOpacity>
             </View>
@@ -2100,15 +2296,19 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
                 >
                   <Ionicons name={showEmojiPicker ? 'close-circle' : 'happy-outline'} size={18} color={COLORS.textMuted} />
                 </TouchableOpacity>
-                <TextInput
+                <ChatInput
                   style={styles.input}
                   placeholder="Message"
                   placeholderTextColor={COLORS.textMuted}
                   value={inputText}
                   onChangeText={handleInputChange}
-                  onSubmitEditing={sendMessage}
-                  multiline
+                  onSend={sendMessage}
                 />
+                {canDisappear && (
+                  <TouchableOpacity style={styles.pillIconBtn} onPress={() => setShowDestructSheet(true)} accessibilityLabel="Disappearing messages">
+                    <Ionicons name="timer-outline" size={18} color={rule ? COLORS.primary : COLORS.textMuted} />
+                  </TouchableOpacity>
+                )}
               </View>
 
               <TouchableOpacity
@@ -2119,7 +2319,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
                 {uploadingMedia ? (
                   <ActivityIndicator size="small" color="#FFF" />
                 ) : (
-                  <Ionicons name={inputText.trim() ? 'send' : 'mic'} size={20} color="#FFF" />
+                  <Ionicons name={inputText.trim() ? 'send' : 'mic'} size={18} color="#FFF" />
                 )}
               </TouchableOpacity>
 
@@ -2160,7 +2360,10 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
             uri={viewerMedia?.url ?? null}
             isVideo={!!viewerMedia?.isVideo}
             onClose={() => setViewerMedia(null)}
+            keepable={viewerMedia?.keepable !== false}
           />
+          <SelfDestructSheet visible={showDestructSheet} value={selfDestruct} onSelect={setSelfDestruct} onClose={() => setShowDestructSheet(false)} />
+          <SecretViewer opened={opened} onClose={() => setOpened(null)} />
         </KeyboardAvoidingView>
       </View>
 
@@ -2234,28 +2437,59 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
               <Ionicons name="arrow-undo" size={20} color={COLORS.text} />
               <Text style={styles.actionSheetItemText}>Reply</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionSheetItem}
-              onPress={() => {
-                const msg = actionSheetMessage;
-                setActionSheetMessage(null);
-                if (msg) openForward(msg);
-              }}
-            >
-              <Ionicons name="arrow-redo" size={20} color={COLORS.text} />
-              <Text style={styles.actionSheetItemText}>Forward</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.actionSheetItem}
-              onPress={() => {
-                const msg = actionSheetMessage;
-                setActionSheetMessage(null);
-                if (msg) togglePinMessage(msg);
-              }}
-            >
-              <Ionicons name="pin" size={20} color={COLORS.text} />
-              <Text style={styles.actionSheetItemText}>{actionSheetMessage?.pinnedAt ? 'Unpin' : 'Pin'}</Text>
-            </TouchableOpacity>
+            {!!actionSheetMessage && !isDisappearing(actionSheetMessage) && !parseCard(actionSheetMessage.content) && !!actionSheetMessage.content && !parseVemojiMessage(actionSheetMessage.content) && (
+              <TouchableOpacity
+                style={styles.actionSheetItem}
+                onPress={() => {
+                  const text = actionSheetMessage.content;
+                  setActionSheetMessage(null);
+                  Clipboard.setStringAsync(text).then(() => toast.success('Copied')).catch(() => Alert.alert("Couldn't copy"));
+                }}
+              >
+                <Ionicons name="copy-outline" size={20} color={COLORS.text} />
+                <Text style={styles.actionSheetItemText}>Copy</Text>
+              </TouchableOpacity>
+            )}
+            {/* A payment, ride or draft card forwarded elsewhere would mislead. */}
+            {!!actionSheetMessage && !isDisappearing(actionSheetMessage) && !/"__(money|paymentRequest|ride|rideAsk|rideDraft|posterDraft|pollDraft)[A-Za-z]*Card"/.test(actionSheetMessage.content) && (
+              <TouchableOpacity
+                style={styles.actionSheetItem}
+                onPress={() => {
+                  const msg = actionSheetMessage;
+                  setActionSheetMessage(null);
+                  openForward(msg);
+                }}
+              >
+                <Ionicons name="arrow-redo" size={20} color={COLORS.text} />
+                <Text style={styles.actionSheetItemText}>Forward</Text>
+              </TouchableOpacity>
+            )}
+            {!!actionSheetMessage && !isDisappearing(actionSheetMessage) && !!actionSheetMessage.id && (
+              <TouchableOpacity
+                style={styles.actionSheetItem}
+                onPress={() => {
+                  const id = actionSheetMessage.id;
+                  setActionSheetMessage(null);
+                  navigation.navigate('GurandaShot', { chatId: roomId, chatName: roomName, messageId: id, locked: isProtected });
+                }}
+              >
+                <Ionicons name="camera-outline" size={20} color={COLORS.text} />
+                <Text style={styles.actionSheetItemText}>Guranda screenshot</Text>
+              </TouchableOpacity>
+            )}
+            {!!actionSheetMessage && !isDisappearing(actionSheetMessage) && (
+              <TouchableOpacity
+                style={styles.actionSheetItem}
+                onPress={() => {
+                  const msg = actionSheetMessage;
+                  setActionSheetMessage(null);
+                  togglePinMessage(msg);
+                }}
+              >
+                <Ionicons name="pin" size={20} color={COLORS.text} />
+                <Text style={styles.actionSheetItemText}>{actionSheetMessage.pinnedAt ? 'Unpin' : 'Pin'}</Text>
+              </TouchableOpacity>
+            )}
             {/* Edit/delete are only offered for a message this caller
                 actually owns — either it's really theirs (senderId), or
                 they're the delegate who personally sent it while acting as
@@ -2264,6 +2498,8 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
               (actionSheetMessage.senderId === user?.userId || actionSheetMessage.actualSenderId === user?.userId) &&
               !actionSheetMessage.mediaUrl &&
               !actionSheetMessage.isAiGenerated &&
+              !isDisappearing(actionSheetMessage) &&
+              !parseCard(actionSheetMessage.content) &&
               !parseVemojiMessage(actionSheetMessage.content) && (
                 <TouchableOpacity
                   style={styles.actionSheetItem}

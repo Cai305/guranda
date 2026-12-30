@@ -64,6 +64,22 @@ export interface ChatMessageDto {
   editedAt?: Date;
   deletedAt?: Date;
   pinnedAt?: Date;
+  // Sent with a new message to make it disappear: after so many views by each
+  // recipient, or after so many seconds.
+  selfDestruct?: { views?: number; seconds?: number };
+  // Set by the sender's device and echoed back, to match its instant bubble.
+  clientId?: string;
+  maxViews?: number;
+  expiresAt?: Date;
+  // The content has been wiped.
+  destroyed?: boolean;
+  // Present instead of the content on a view-limited message.
+  secret?: {
+    kind: 'text' | 'photo' | 'video' | 'voice' | 'file';
+    maxViews: number;
+    viewsUsed: number;
+    openedBy: number;
+  };
 }
 
 // Guranda's custom hand-drawn emoji set ("Vemoji"), rendered as SVGs on

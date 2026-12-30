@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, SectionList, TouchableOpacity, Image, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, SectionList, TouchableOpacity, Image, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../context/ThemeContext';
@@ -14,8 +14,13 @@ import { fetchApi } from '../utils/api';
 import { formatLastSeen } from '../utils/format';
 import { AI_ENABLED } from '../config/featureFlags';
 import { FIXED_COMPANION_IDS } from '../config/fixedCompanions';
-import ChatPrivacySheet from '../components/chat/ChatPrivacySheet';
+import ChatPrivacySheet, { HoldAction } from '../components/chat/ChatPrivacySheet';
 import { lockNow, syncChatPrivacy, useChatPrivacy } from '../utils/chatLock';
+
+// Pinned chats stay on top; the rest run newest first.
+const pinnedFirst = (a: any, b: any) =>
+  Number(!!b.pinnedAt) - Number(!!a.pinnedAt) ||
+  new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime();
 
 export default function ChatListScreen({ navigation }: any) {
   const { theme } = useTheme();
@@ -24,7 +29,9 @@ export default function ChatListScreen({ navigation }: any) {
   const { user } = useAuth();
   const { onlineUsers, activityLabels, socket } = useSocket();
   const [sections, setSections] = React.useState<any[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  // Only a pull-to-refresh shows the spinner; live updates arrive quietly.
+  const [loading, setLoading] = React.useState(false);
+  const latestFetch = React.useRef(0);
   // Distinct from `loading` (which also drives the pull-to-refresh spinner,
   // and only renders inside the pull gesture) — this gates a real, visible
   // loading state for the very first mount, before which the list would
@@ -33,8 +40,10 @@ export default function ChatListScreen({ navigation }: any) {
   const [storyGroups, setStoryGroups] = React.useState<any[]>([]);
   const [communities, setCommunities] = React.useState<any[]>([]);
   const { protectedIds, lockedCount, lockedUnread } = useChatPrivacy();
-  // The chat whose lock/hide menu is open (press and hold a row).
-  const [privacyChat, setPrivacyChat] = React.useState<any | null>(null);
+  // The chat whose hold menu is open (press and hold a row), and whether it
+  // is showing the mute lengths.
+  const [heldChat, setHeldChat] = React.useState<any | null>(null);
+  const [choosingMute, setChoosingMute] = React.useState(false);
 
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING, TYPOGRAPHY }) => ({
     storyStrip: {
@@ -206,7 +215,8 @@ export default function ChatListScreen({ navigation }: any) {
       // Back at the list, locked chats are locked again.
       lockNow();
       if (user?.userId) void syncChatPrivacy(user.userId);
-      fetchChats();
+      // The saved copy paints instantly; unread counts are then confirmed.
+      fetchChats().then(() => fetchChats({ fresh: true }));
       fetchStories();
       fetchCommunities();
     }, [user?.userId])
@@ -216,36 +226,42 @@ export default function ChatListScreen({ navigation }: any) {
     if (!socket) return;
     
     const handleNewMessage = () => {
-      fetchChats();
+      fetchChats({ fresh: true });
     };
+    // Read on another of my devices, or by the person I'm waiting on.
+    const handleRead = () => { fetchChats({ fresh: true }); };
 
     // Says only that something arrived in a locked chat, never which.
     const handleLocked = () => { if (user?.userId) void syncChatPrivacy(user.userId); };
 
     socket.on('new_message', handleNewMessage);
+    socket.on('messages_read', handleRead);
     socket.on('locked_chat_activity', handleLocked);
     return () => {
       socket.off('new_message', handleNewMessage);
+      socket.off('messages_read', handleRead);
       socket.off('locked_chat_activity', handleLocked);
     };
   }, [socket, user?.userId]);
 
-  const fetchChats = async () => {
+  const fetchChats = async ({ fresh = false, pull = false } = {}) => {
+    const mine = ++latestFetch.current;
     try {
-      setLoading(true);
+      if (pull) setLoading(true);
       const [res, publicRes, companionsRes] = await Promise.all([
-        fetchApi('/chats'),
+        fetchApi('/chats', fresh || pull ? { headers: { 'Cache-Control': 'refresh' } } : {}),
         fetchApi('/chats/public'),
         AI_ENABLED ? fetchApi('/ai/companions') : Promise.resolve(null),
       ]);
-      if (res.ok) {
+      // A slower, older answer must not undo a newer one.
+      if (res.ok && mine === latestFetch.current) {
         const chats = await res.json();
 
         // Real, backend-driven global channels (e.g. "Global Lounge") — any
         // authenticated user can read/post, no membership row required.
         const publicChannels = publicRes.ok ? await publicRes.json() : [];
 
-        const groups = chats.filter((c: any) => c.type === 'GROUP');
+        const groups = chats.filter((c: any) => c.type === 'GROUP').sort(pinnedFirst);
 
         // Sipho/Thandi/Guranda Assistant — fixed, always-available companions
         // (see fixedCompanions.ts), sorted by their real last-message time
@@ -268,7 +284,7 @@ export default function ChatListScreen({ navigation }: any) {
         const privateContacts = [
           ...companions,
           ...chats.filter((c: any) => c.type === 'DIRECT'),
-        ].sort((a: any, b: any) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime());
+        ].sort(pinnedFirst);
 
         const grouped = [
           { title: 'Private Contacts', data: privateContacts },
@@ -286,6 +302,77 @@ export default function ChatListScreen({ navigation }: any) {
     }
   };
 
+  const closeHold = () => { setHeldChat(null); setChoosingMute(false); };
+
+  /** Changes a row straight away, ahead of the server's answer. */
+  const patchRow = (id: string, changes: Record<string, unknown>) => {
+    latestFetch.current += 1;
+    setSections((current) => current.map((section) => ({
+      ...section,
+      data: section.data.map((chat: any) => (chat.id === id ? { ...chat, ...changes } : chat)),
+    })));
+  };
+
+  const change = async (path: string, options: RequestInit) => {
+    closeHold();
+    const res = await fetchApi(path, options).catch(() => null);
+    if (!res?.ok) {
+      const message = (await res?.json().catch(() => null))?.message;
+      Alert.alert("Couldn't do that", message || 'Please try again.');
+    }
+    fetchChats({ fresh: true });
+  };
+
+  const mute = (ms: number | null) =>
+    change(`/chats/${heldChat.id}/mute`, { method: 'PATCH', body: JSON.stringify({ mutedUntil: ms ? new Date(Date.now() + ms).toISOString() : null }) });
+
+  /** What holding this chat offers, beyond lock and hide. */
+  const holdActions = (): HoldAction[] => {
+    const chat = heldChat;
+    if (!chat) return [];
+    if (choosingMute) {
+      const HOURS = 60 * 60 * 1000;
+      return [
+        { icon: 'time-outline', color: '#3B82F6', title: 'Mute for 8 hours', onPress: () => mute(8 * HOURS) },
+        { icon: 'calendar-outline', color: '#3B82F6', title: 'Mute for 1 week', onPress: () => mute(7 * 24 * HOURS) },
+        { icon: 'notifications-off-outline', color: '#3B82F6', title: 'Mute always', onPress: () => mute(100 * 365 * 24 * HOURS) },
+        { icon: 'arrow-back', color: '#94A3B8', title: 'Back', onPress: () => setChoosingMute(false) },
+      ];
+    }
+    // A chat a partner shared with you isn't yours to manage.
+    if (chat.sharedByUserId) return [];
+    const actions: HoldAction[] = [{
+      icon: 'camera-outline', color: '#DB2777', title: 'Guranda screenshot',
+      onPress: () => { closeHold(); navigation.navigate('GurandaShot', { chatId: chat.id, chatName: chat.name }); },
+    }];
+    if (chat.type === 'Public') return actions;
+    const muted = !!chat.mutedUntil && new Date(chat.mutedUntil) > new Date();
+    actions.push(
+      {
+        icon: 'pin-outline', color: '#22C55E', title: chat.pinnedAt ? 'Unpin from top' : 'Pin to top',
+        onPress: () => change(`/chats/${chat.id}/pin`, { method: 'PATCH', body: JSON.stringify({ pinned: !chat.pinnedAt }) }),
+      },
+      {
+        icon: muted ? 'notifications-outline' : 'notifications-off-outline', color: '#3B82F6', title: muted ? 'Unmute' : 'Mute',
+        onPress: () => (muted ? mute(null) : setChoosingMute(true)),
+      },
+    );
+    if (chat.type === 'DIRECT') {
+      actions.push(
+        chat.unreadCount
+          ? { icon: 'mail-open-outline', color: '#F59E0B', title: 'Mark as read', onPress: () => { patchRow(chat.id, { unreadCount: 0 }); change(`/chats/${chat.id}/read`, { method: 'POST' }); } }
+          : { icon: 'mail-unread-outline', color: '#F59E0B', title: 'Mark as unread', onPress: () => { patchRow(chat.id, { unreadCount: 1 }); change(`/chats/${chat.id}/unread`, { method: 'POST' }); } },
+      );
+      if (chat.targetUserId) {
+        actions.push({
+          icon: 'person-outline', color: '#8B5CF6', title: 'View profile',
+          onPress: () => { closeHold(); navigation.navigate('UserProfile', { userId: chat.targetUserId, username: chat.name, avatarUrl: chat.avatarUrl }); },
+        });
+      }
+    }
+    return actions;
+  };
+
   const getStatusColor = (s: string) => {
     switch (s) {
       case 'online': return '#22C55E';
@@ -299,7 +386,7 @@ export default function ChatListScreen({ navigation }: any) {
     <TouchableOpacity 
       style={styles.chatItem} 
       activeOpacity={0.7}
-      onLongPress={item.type === 'DIRECT' || item.type === 'GROUP' ? () => setPrivacyChat(item) : undefined}
+      onLongPress={['DIRECT', 'GROUP', 'Public'].includes(item.type) ? () => setHeldChat(item) : undefined}
       onPress={() => {
         if (item.type === 'COMMUNITY') {
           navigation.navigate('Community', { communityId: item.id, communityName: item.name });
@@ -310,6 +397,8 @@ export default function ChatListScreen({ navigation }: any) {
           navigation.navigate('CompanionChat', { companionId, companionName: item.name });
           return;
         }
+        // Opening it reads it: the badge goes now, not after the next fetch.
+        if (item.unreadCount) patchRow(item.id, { unreadCount: 0 });
         navigation.navigate('ChatRoom', {
           roomId: item.id,
           roomName: item.name,
@@ -377,6 +466,7 @@ export default function ChatListScreen({ navigation }: any) {
       <View style={styles.chatInfo}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
           <Text style={styles.chatName}>{item.name}</Text>
+          {!!item.pinnedAt && <Ionicons name="pin" size={13} color={COLORS.primary} />}
           {!!item.mutedUntil && new Date(item.mutedUntil) > new Date() && (
             <Ionicons name="notifications-off-outline" size={13} color={COLORS.textMuted} />
           )}
@@ -530,7 +620,7 @@ export default function ChatListScreen({ navigation }: any) {
           contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 90 }, allSections.length === 0 && { flex: 1 }]}
           stickySectionHeadersEnabled={false}
           refreshing={loading}
-          onRefresh={() => { fetchChats(); fetchCommunities(); }}
+          onRefresh={() => { fetchChats({ pull: true }); fetchCommunities(); }}
           ListEmptyComponent={
             <EmptyState
               icon="chatbubbles-outline"
@@ -548,10 +638,12 @@ export default function ChatListScreen({ navigation }: any) {
         <Ionicons name="add" size={30} color={COLORS.surface} />
       </TouchableOpacity>
       <ChatPrivacySheet
-        chat={privacyChat && { id: privacyChat.id, name: privacyChat.name }}
+        chat={heldChat && { id: heldChat.id, name: heldChat.name }}
+        actions={holdActions()}
+        privacy={!choosingMute && (heldChat?.type === 'DIRECT' || heldChat?.type === 'GROUP')}
         onClose={(changed) => {
-          setPrivacyChat(null);
-          if (changed) { lockNow(); fetchChats(); }
+          closeHold();
+          if (changed) { lockNow(); fetchChats({ fresh: true }); }
         }}
       />
     </SafeAreaView>

@@ -86,7 +86,8 @@ async function fetchApiFromNetwork(endpoint: string, options: RequestInit, metho
   if (method === 'GET' && response.ok && !bypassCache) {
     const cloned = response.clone();
     cloned.json().then(data => {
-      setCachedResponse(endpoint, data);
+      // Disappearing messages are never written to the on-device copy.
+      setCachedResponse(endpoint, Array.isArray(data) && endpoint.startsWith('/chats/') ? data.filter((m) => !m?.expiresAt) : data);
     }).catch(() => {});
   }
 
@@ -116,8 +117,10 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headersObj = (options.headers as Record<string, string>) || {};
   const bypassCache = headersObj['Cache-Control'] === 'no-cache';
+  // 'refresh' skips the saved copy too, but replaces it with what comes back.
+  const refresh = headersObj['Cache-Control'] === 'refresh';
 
-  if (method === 'GET' && !bypassCache) {
+  if (method === 'GET' && !bypassCache && !refresh) {
     const entry = await getCachedEntry(endpoint);
     if (entry) {
       // Stale-while-revalidate: hand back what's already on disk instantly
@@ -201,22 +204,23 @@ export async function uploadImage(uri: string): Promise<string> {
 export async function uploadMedia(
   uri: string,
   kind: 'image' | 'video',
-  fileInfo?: { name?: string; mimeType?: string },
+  fileInfo?: { name?: string; mimeType?: string; secret?: boolean },
 ): Promise<{ url: string, mediaType: 'IMAGE' | 'VIDEO' }>;
 export async function uploadMedia(
   uri: string,
   kind: 'audio',
-  fileInfo?: { name?: string; mimeType?: string },
+  fileInfo?: { name?: string; mimeType?: string; secret?: boolean },
 ): Promise<{ url: string, mediaType: 'AUDIO' }>;
 export async function uploadMedia(
   uri: string,
   kind: 'document',
-  fileInfo: { name: string; mimeType?: string },
+  fileInfo: { name: string; mimeType?: string; secret?: boolean },
 ): Promise<{ url: string, mediaType: 'DOCUMENT' }>;
 export async function uploadMedia(
   uri: string,
   kind: 'image' | 'video' | 'audio' | 'document',
-  fileInfo?: { name?: string; mimeType?: string },
+  // secret: for a disappearing message, stored with no public link.
+  fileInfo?: { name?: string; mimeType?: string; secret?: boolean },
 ): Promise<{ url: string, mediaType: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT' }> {
   let token: string | null = null;
   if (Platform.OS === 'web') {
@@ -244,7 +248,7 @@ export async function uploadMedia(
   );
   try {
     const data = await xhrUploadFormData(
-      `${API_BASE_URL}/upload`,
+      `${API_BASE_URL}/upload${fileInfo?.secret ? '/secret' : ''}`,
       formData,
       token,
       (percent) => updateUploadProgress(uploadId, percent),

@@ -16,6 +16,7 @@ import PlatformWidget from '../components/widgets/PlatformWidget';
 import { decodePlatformWidget } from '../components/widgets/platformWidgetData';
 import { useAuth } from '../context/AuthContext';
 import GiftButton from '../components/gifts/GiftButton';
+import ChatInput from '../components/chat/ChatInput';
 
 const CATEGORY_GRADIENT: Record<string, [string, string]> = {
   DANCE: ['#DB2777', '#831843'], COMEDY: ['#EA580C', '#7C2D12'],
@@ -325,7 +326,7 @@ function CommentSheet({ entry, onClose, currentUserId }: { entry: FeedEntry | nu
                   }}
                 />
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: SPACING.lg, paddingVertical: 12, borderTopWidth: 1, borderTopColor: COLORS.border }}>
-                  <TextInput style={{ flex: 1, backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 14, paddingVertical: 9, color: COLORS.text, fontSize: 14 }} placeholder="Add a comment…" placeholderTextColor={COLORS.textMuted} value={text} onChangeText={setText} />
+                  <ChatInput onSend={postComment} style={{ flex: 1, backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, borderWidth: 1, borderColor: COLORS.border, paddingHorizontal: 14, paddingVertical: 9, color: COLORS.text, fontSize: 14 }} placeholder="Add a comment…" placeholderTextColor={COLORS.textMuted} value={text} onChangeText={setText} />
                   <TouchableOpacity onPress={postComment} disabled={!text.trim() || posting}>
                     <Ionicons name="send" size={22} color={text.trim() && !posting ? COLORS.primary : COLORS.textMuted} />
                   </TouchableOpacity>

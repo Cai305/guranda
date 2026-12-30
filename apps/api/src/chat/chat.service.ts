@@ -8,6 +8,8 @@ import { PrismaService } from '../prisma.service';
 import { UsersService } from '../users/users.service';
 import { BlocksService } from '../blocks/blocks.service';
 import { messageText } from './message-text';
+import { SelfDestructService } from './self-destruct.service';
+import { assertCanSelfDestruct, isSecret, ownsRef, parseRule, secretLabel, secretRefs, type SelfDestructRule } from './self-destruct';
 import { ChatPrivacyService } from './chat-privacy.service';
 import { AchievementsService } from '../achievements/achievements.service';
 
@@ -19,6 +21,7 @@ export class ChatService {
     private blocks: BlocksService,
     private achievements: AchievementsService,
     private privacy: ChatPrivacyService,
+    private selfDestruct: SelfDestructService,
   ) {}
 
   // ── Chat wallpaper ─────────────────────────────────────────────────────
@@ -184,6 +187,7 @@ export class ChatService {
           hasNewMessage: unreadCount > 0,
           unreadCount,
           mutedUntil: m.mutedUntil,
+          pinnedAt: m.pinnedAt,
         };
       }),
     );
@@ -229,6 +233,78 @@ export class ChatService {
     return { chatId, mutedUntil };
   }
 
+  // ── Pinning a chat and read state, from the chat list's hold menu ──────
+
+  private async ownMembership(chatId: string, userId: string) {
+    const membership = await this.prisma.chatMember.findUnique({
+      where: { chatId_userId: { chatId, userId } },
+    });
+    if (!membership) throw new ForbiddenException('You are not a member of this chat');
+    return membership;
+  }
+
+  async setPinned(chatId: string, userId: string, pinned: boolean) {
+    await this.ownMembership(chatId, userId);
+    const pinnedAt = pinned ? new Date() : null;
+    await this.prisma.chatMember.update({
+      where: { chatId_userId: { chatId, userId } },
+      data: { pinnedAt },
+    });
+    return { chatId, pinnedAt };
+  }
+
+  async markRead(chatId: string, userId: string) {
+    await this.ownMembership(chatId, userId);
+    await this.prisma.chatMember.update({
+      where: { chatId_userId: { chatId, userId } },
+      data: { lastReadAt: new Date() },
+    });
+    return { chatId, unreadCount: 0 };
+  }
+
+  /** Moves the read position to just before the other side's latest message. */
+  async markUnread(chatId: string, userId: string) {
+    await this.ownMembership(chatId, userId);
+    const latest = await this.prisma.message.findFirst({
+      where: { chatId, senderId: { not: userId }, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!latest) throw new BadRequestException('There is nothing from them to mark as unread');
+    const lastReadAt = new Date(latest.createdAt.getTime() - 1);
+    await this.prisma.chatMember.update({
+      where: { chatId_userId: { chatId, userId } },
+      data: { lastReadAt },
+    });
+    const unreadCount = await this.prisma.message.count({
+      where: { chatId, senderId: { not: userId }, createdAt: { gt: lastReadAt } },
+    });
+    return { chatId, unreadCount };
+  }
+
+  /**
+   * The recent messages a Guranda screenshot can be made from, with who sent
+   * each one. It reads the chat like opening it does, so it counts as read.
+   */
+  async getScreenshotMessages(chatId: string, callerId: string) {
+    const history = await this.getMessages(chatId, callerId);
+    const recent = history.filter((m: any) => !m.deletedAt && !isSecret(m)).slice(-60);
+    const senders = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(recent.map((m: any) => m.senderId as string))] } },
+      select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } },
+    });
+    const byId = new Map(senders.map((u) => [u.id, u]));
+    return recent.map((m: any) => ({
+      id: m.id,
+      senderId: m.senderId,
+      senderName: byId.get(m.senderId)?.profile?.displayName || byId.get(m.senderId)?.username || 'Someone',
+      senderAvatarUrl: byId.get(m.senderId)?.profile?.avatarUrl ?? null,
+      content: m.content,
+      mediaUrl: m.mediaUrl,
+      isAiGenerated: m.isAiGenerated,
+      createdAt: m.createdAt,
+    }));
+  }
+
   // ── Pinned messages ─────────────────────────────────────────────────────
   // Real members only — a delegate acting via ChatShare pins/unpins nothing
   // (same restriction as who may create/manage a group), unlike edit/delete
@@ -237,6 +313,7 @@ export class ChatService {
   async pinMessage(callerId: string, messageId: string) {
     const message = await this.prisma.message.findUnique({ where: { id: messageId } });
     if (!message || message.deletedAt) throw new BadRequestException('Message not found');
+    if (isSecret(message)) throw new BadRequestException("Disappearing messages can't be pinned");
     const membership = await this.prisma.chatMember.findUnique({
       where: { chatId_userId: { chatId: message.chatId, userId: callerId } },
     });
@@ -289,6 +366,9 @@ export class ChatService {
       where: {
         chatId,
         deletedAt: null,
+        maxViews: null,
+        expiresAt: null,
+        destroyedAt: null,
         content: { contains: trimmed, mode: 'insensitive' },
       },
       orderBy: { createdAt: 'desc' },
@@ -505,6 +585,9 @@ export class ChatService {
             senderId: true,
             content: true,
             mediaUrl: true,
+            maxViews: true,
+            expiresAt: true,
+            destroyedAt: true,
             sender: { select: { username: true, profile: { select: { displayName: true } } } },
           },
         },
@@ -524,7 +607,7 @@ export class ChatService {
       for (const m of messages) (m as any).actualSenderId = null;
     }
 
-    return messages.map((m) => this.toReplyPreviewShape(m));
+    return this.selfDestruct.present(messages.map((m) => this.toReplyPreviewShape(m)), callerId);
   }
 
   // Flattens the nested `replyTo.sender.profile.displayName` Prisma include
@@ -543,8 +626,9 @@ export class ChatService {
             senderName: replyTo.isAiGenerated
               ? 'Guranda AI'
               : replyTo.sender.profile?.displayName || replyTo.sender.username,
-            content: replyTo.content,
-            mediaUrl: replyTo.mediaUrl || undefined,
+            // A quote must not repeat what was meant to disappear.
+            content: isSecret(replyTo) ? secretLabel(replyTo) : replyTo.content,
+            mediaUrl: isSecret(replyTo) ? undefined : replyTo.mediaUrl || undefined,
           }
         : undefined,
     };
@@ -567,8 +651,14 @@ export class ChatService {
     mediaUrl?: string,
     replyToId?: string,
     isForwarded?: boolean,
+    selfDestruct?: SelfDestructRule,
   ) {
     await this.assertCanPostInChannel(chatId, callerId);
+    const rule = parseRule(selfDestruct);
+    // A private file may only be sent by the person who uploaded it.
+    if (secretRefs(content, mediaUrl).some((ref) => !ownsRef(ref, callerId))) {
+      throw new ForbiddenException('That file is not yours to send');
+    }
     const chat = await this.prisma.chat.findUnique({
       where: { id: chatId },
       include: { members: true },
@@ -591,8 +681,14 @@ export class ChatService {
         throw new ForbiddenException('You cannot message this user');
       }
     }
+    if (rule.maxViews || rule.expiresAt) {
+      if (chat?.type !== 'DIRECT' && chat?.type !== 'GROUP') {
+        throw new BadRequestException('Disappearing messages are for private and group chats');
+      }
+      assertCanSelfDestruct(content);
+    }
     const message = await this.prisma.message.create({
-      data: { chatId, senderId, actualSenderId, content, mediaUrl, replyToId, isForwarded },
+      data: { chatId, senderId, actualSenderId, content, mediaUrl, replyToId, isForwarded, ...rule },
       include: {
         replyTo: {
           select: {
@@ -601,6 +697,9 @@ export class ChatService {
             senderId: true,
             content: true,
             mediaUrl: true,
+            maxViews: true,
+            expiresAt: true,
+            destroyedAt: true,
             sender: { select: { username: true, profile: { select: { displayName: true } } } },
           },
         },
@@ -610,7 +709,8 @@ export class ChatService {
     // evaluatePlatformAchievementsForUser counts messagesSent by senderId —
     // a delegate's sent-as-owner messages correctly accrue to the owner.
     this.achievements.evaluatePlatformAchievementsForUser(senderId).catch(() => {});
-    return this.toReplyPreviewShape(message);
+    const [shown] = await this.selfDestruct.present([this.toReplyPreviewShape(message)]);
+    return shown;
   }
 
   // A caller may edit/delete a message when either (a) it's genuinely
@@ -645,6 +745,7 @@ export class ChatService {
     const message = await this.prisma.message.findUnique({ where: { id: messageId } });
     if (!message || message.deletedAt) throw new BadRequestException('Message not found');
     await this.assertCanModifyMessage(message, callerId, 'canUpdateMessages');
+    if (isSecret(message)) throw new ForbiddenException("Disappearing messages can't be edited");
     const original = await this.prisma.message.findUnique({ where: { id: messageId }, select: { isAiGenerated: true } });
     if (original?.isAiGenerated) throw new ForbiddenException("The AI's replies can't be edited");
     const updated = await this.prisma.message.update({
@@ -658,6 +759,9 @@ export class ChatService {
             senderId: true,
             content: true,
             mediaUrl: true,
+            maxViews: true,
+            expiresAt: true,
+            destroyedAt: true,
             sender: { select: { username: true, profile: { select: { displayName: true } } } },
           },
         },
@@ -674,6 +778,8 @@ export class ChatService {
       where: { id: messageId },
       data: { deletedAt: new Date() },
     });
+    // Deleting a disappearing message leaves nothing behind.
+    if (isSecret(message)) await this.selfDestruct.destroy(message);
     return { id: updated.id, chatId: updated.chatId, deletedAt: updated.deletedAt };
   }
 
@@ -832,6 +938,7 @@ export class ChatService {
   async forwardMessage(userId: string, messageId: string, targetChatIds: string[]) {
     const source = await this.prisma.message.findUnique({ where: { id: messageId } });
     if (!source) throw new BadRequestException('Message not found');
+    if (isSecret(source)) throw new ForbiddenException("Disappearing messages can't be forwarded");
 
     const [sourceMembership, targetMemberships] = await Promise.all([
       this.prisma.chatMember.findFirst({ where: { chatId: source.chatId, userId } }),

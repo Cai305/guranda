@@ -5,8 +5,13 @@ export function messageText(m: {
   content?: string | null;
   mediaUrl?: string | null;
   deletedAt?: Date | null;
+  maxViews?: number | null;
+  expiresAt?: Date | null;
+  destroyedAt?: Date | null;
 }): string {
   if (m.deletedAt) return '(deleted message)';
+  // Never read out: an answer that repeats it would outlive the message.
+  if (m.maxViews || m.expiresAt || m.destroyedAt) return '(disappearing message)';
   const content = (m.content ?? '').trim();
   if (parseVemojiMessage(content)) return '(sticker)';
   // Structured cards (money, location, contact) are stored as tagged JSON.

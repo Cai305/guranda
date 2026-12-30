@@ -588,6 +588,8 @@ model ChatMember {
   // date (the mobile client's "Mute forever" preset) reads as muted
   // indefinitely — no separate boolean needed.
   mutedUntil   DateTime?
+  // Set when this member pinned the chat to the top of their own list.
+  pinnedAt     DateTime?
 
   @@unique([chatId, userId])
 }
@@ -621,8 +623,26 @@ model Message {
   // Multiple messages can be pinned at once (most-recently-pinned first),
   // same model as Telegram rather than WhatsApp's single-pin limit.
   pinnedAt       DateTime?
+  // Disappearing messages: a number of views each recipient gets, or a time
+  // limit. destroyedAt is set once the content has been wiped.
+  maxViews       Int?
+  expiresAt      DateTime?
+  destroyedAt    DateTime?
+  views          MessageView[]
 
   @@index([replyToId])
+  @@index([expiresAt])
+}
+
+// How many times one person has opened a view-limited message.
+model MessageView {
+  messageId    String
+  message      Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId       String
+  count        Int       @default(0)
+  lastViewedAt DateTime?
+
+  @@id([messageId, userId])
 }
 
 // One direction of a block: blockerId doesn't want to see/hear from

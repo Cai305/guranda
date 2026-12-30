@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
 import { AppState } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import { getAuthToken } from '../services/gameSocket';
@@ -39,7 +39,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [onlineUsers, setOnlineUsers] = useState<Record<string, UserStatus>>({});
   const [activityLabels, setActivityLabels] = useState<Record<string, string | null>>({});
   const [activity, setActivity] = useState<LiveActivity | null>(null);
-  const [sound, setSound] = useState<AudioPlayer | null>(null);
+  const [, setSound] = useState<AudioPlayer | null>(null);
+  const soundRef = useRef<AudioPlayer | null>(null);
 
   // A live/video/story activity always reads as "busy" to everyone else,
   // on top of whatever status the user manually picked.
@@ -49,6 +50,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const player = createAudioPlayer(require('../../assets/notification.ogg'));
     setSound(player);
+    soundRef.current = player;
 
     return () => {
       player.remove();
@@ -98,10 +100,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     // Listen for incoming messages globally and play notification
     newSocket.on('new_message', async (msg) => {
       // Don't play sound if we sent it
-      if (msg.senderId !== user.userId && sound) {
+      const player = soundRef.current;
+      if (msg.senderId !== user.userId && player) {
         try {
-          await sound.seekTo(0);
-          sound.play();
+          await player.seekTo(0);
+          player.play();
         } catch (e) {
           console.log("Failed to play sound", e);
         }
@@ -111,7 +114,8 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     return () => {
       newSocket.disconnect();
     };
-  }, [user, sound]);
+    // Reconnect only for a different person: a refreshed profile must not drop the line.
+  }, [user?.userId]);
 
   // A backgrounded/closed app should read as offline right away, not
   // linger "online" until the OS eventually tears down the TCP connection

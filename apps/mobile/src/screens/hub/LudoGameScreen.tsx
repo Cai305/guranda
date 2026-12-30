@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet,
-  Text, TextInput, View,
+  Text, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Socket } from 'socket.io-client';
@@ -24,6 +24,7 @@ import { Avatar, Coin, GlossyButton, RoundButton, Sheet } from '../../components
 import { FONT, LUDO, NATIVE_DRIVER, SEAT_TONES, useLudoFonts } from '../../components/ludo/ludoStyle';
 import GiftButton from '../../components/gifts/GiftButton';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
+import ChatInput from '../../components/chat/ChatInput';
 
 // The classic board's yards clockwise from the top-left: blue, red, green, yellow.
 const CORNER_ORDER = [3, 0, 1, 2];
@@ -453,14 +454,13 @@ export default function LudoGameScreen({ route, navigation }: any) {
               }}
             />
             <View style={styles.inputRow}>
-              <TextInput
+              <ChatInput onSend={() => { if (draft.trim()) { emit('send_chat', { text: draft.trim() }); setDraft(''); } }} returnSends
                 style={styles.input}
                 value={draft}
                 onChangeText={setDraft}
                 placeholder="Message…"
                 placeholderTextColor="rgba(255,255,255,0.5)"
                 maxLength={200}
-                onSubmitEditing={() => { if (draft.trim()) { emit('send_chat', { text: draft.trim() }); setDraft(''); } }}
               />
               <RoundButton
                 icon="send"

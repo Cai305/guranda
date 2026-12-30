@@ -106,6 +106,7 @@ import PosterCreatorScreen from '../screens/editor/PosterCreatorScreen';
 import CreatePollScreen from '../screens/voting/CreatePollScreen';
 import PollScreen from '../screens/voting/PollScreen';
 import PosterResultScreen from '../screens/editor/PosterResultScreen';
+import GurandaShotScreen from '../screens/chat/GurandaShotScreen';
 import MarketplaceHomeScreen from '../screens/marketplace/MarketplaceHomeScreen';
 import MarketplaceFormScreen from '../screens/marketplace/MarketplaceFormScreen';
 import MarketplaceDetailScreen from '../screens/marketplace/MarketplaceDetailScreen';
@@ -364,6 +365,7 @@ export default function RootNavigator() {
           <Stack.Screen name="PollDetail" component={PollScreen} />
           <Stack.Screen name="PosterCreator" component={PosterCreatorScreen} options={{ presentation: 'fullScreenModal' }} />
           <Stack.Screen name="PosterResult" component={PosterResultScreen} options={{ presentation: 'fullScreenModal' }} />
+          <Stack.Screen name="GurandaShot" component={GurandaShotScreen} />
           <Stack.Screen name="HairHome" component={HairHomeScreen} />
           <Stack.Screen name="HairdresserProfile" component={HairdresserProfileScreen} />
           <Stack.Screen name="HairService" component={HairServiceScreen} />

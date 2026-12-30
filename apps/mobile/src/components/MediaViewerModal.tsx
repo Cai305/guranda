@@ -12,13 +12,15 @@ interface Props {
   uri: string | null;
   isVideo: boolean;
   onClose: () => void;
+  /** False for a disappearing message: it can't be saved or shared. */
+  keepable?: boolean;
 }
 
 // Tap-to-view full-screen viewer for chat images/videos — available to
 // whoever is looking at the message, sender or recipient, since neither
 // side had any way to see media beyond the small in-bubble thumbnail
 // before this existed.
-export default function MediaViewerModal({ visible, uri, isVideo, onClose }: Props) {
+export default function MediaViewerModal({ visible, uri, isVideo, onClose, keepable = true }: Props) {
   const [busy, setBusy] = useState<'download' | 'share' | null>(null);
   const player = useVideoPlayer(isVideo && uri ? uri : null, (p) => { p.loop = false; });
 
@@ -54,7 +56,7 @@ export default function MediaViewerModal({ visible, uri, isVideo, onClose }: Pro
             )}
           </View>
 
-          <View style={styles.bottomBar}>
+          {keepable && <View style={styles.bottomBar}>
             <TouchableOpacity style={styles.actionBtn} onPress={handleDownload} disabled={!!busy}>
               {busy === 'download'
                 ? <ActivityIndicator size="small" color="#fff" />
@@ -65,7 +67,7 @@ export default function MediaViewerModal({ visible, uri, isVideo, onClose }: Pro
                 ? <ActivityIndicator size="small" color="#fff" />
                 : <Ionicons name="share-outline" size={22} color="#fff" />}
             </TouchableOpacity>
-          </View>
+          </View>}
         </SafeAreaView>
       </View>
     </Modal>

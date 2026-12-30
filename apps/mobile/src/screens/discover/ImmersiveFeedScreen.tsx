@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useCallback, useEffect, useContext, createContext } from 'react';
 import {
   View, Text, FlatList, Dimensions, ViewToken, TouchableOpacity,
-  Image, Modal, TextInput, ActivityIndicator, Share, Pressable, ScrollView,
+  Image, Modal, ActivityIndicator, Share, Pressable, ScrollView,
   PanResponder, Platform,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
@@ -34,6 +34,7 @@ import {
   StreamItem, StatusItem, PerformanceItem, buildAllStream, FOR_YOU_WEIGHTS, fetchMorePosts, fetchMoreChallenges, fetchMoreVideos,
   fetchMoreLive, fetchMoreStatuses, fetchMoreEvents, fetchMoreAds, fetchMorePerformances,
 } from '../../data/exploreStream';
+import ChatInput from '../../components/chat/ChatInput';
 
 const { height: SCREEN_H, width: SCREEN_W } = Dimensions.get('window');
 
@@ -546,13 +547,12 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
               ListEmptyComponent={<Text style={styles.commentEmpty}>No comments yet — say something!</Text>}
             />
             <View style={styles.commentInputRow}>
-              <TextInput
+              <ChatInput onSend={postComment}
                 style={styles.commentField}
                 placeholder="Add a comment…"
                 placeholderTextColor="#888"
                 value={commentText}
                 onChangeText={setCommentText}
-                multiline
               />
               <TouchableOpacity onPress={postComment} disabled={posting || !commentText.trim()} style={{ padding: 8 }}>
                 {posting ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={20} color={commentText.trim() ? '#fff' : '#555'} />}
@@ -1117,13 +1117,12 @@ function PerformanceFeedItem({ performance, isActive, navigation }: { performanc
               ListEmptyComponent={<Text style={styles.commentEmpty}>No comments yet — say something!</Text>}
             />
             <View style={styles.commentInputRow}>
-              <TextInput
+              <ChatInput onSend={postComment}
                 style={styles.commentField}
                 placeholder="Add a comment…"
                 placeholderTextColor="#888"
                 value={commentText}
                 onChangeText={setCommentText}
-                multiline
               />
               <TouchableOpacity onPress={postComment} disabled={posting || !commentText.trim()} style={{ padding: 8 }}>
                 {posting ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={20} color={commentText.trim() ? '#fff' : '#555'} />}

@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ChatService } from './chat.service';
 import { ChatPrivacyService } from './chat-privacy.service';
+import { SelfDestructService } from './self-destruct.service';
 import { ChatGateway } from './chat.gateway';
 import { JwtAuthGuard } from '../auth/auth.guard';
 
@@ -23,6 +24,7 @@ export class ChatController {
     private readonly chatService: ChatService,
     private readonly chatGateway: ChatGateway,
     private readonly privacy: ChatPrivacyService,
+    private readonly selfDestruct: SelfDestructService,
   ) {}
 
   @Get()
@@ -94,6 +96,56 @@ export class ChatController {
       req.user.userId,
       mutedUntil ? new Date(mutedUntil) : null,
     );
+  }
+
+  @Patch(':id/pin')
+  async setPinned(@Param('id') chatId: string, @Request() req: any, @Body('pinned') pinned: boolean) {
+    return this.chatService.setPinned(chatId, req.user.userId, pinned === true);
+  }
+
+  @Post(':id/read')
+  async markRead(@Param('id') chatId: string, @Request() req: any) {
+    const result = await this.chatService.markRead(chatId, req.user.userId);
+    this.chatGateway.notifyRead(chatId, req.user.userId);
+    return result;
+  }
+
+  @Post(':id/unread')
+  async markUnread(@Param('id') chatId: string, @Request() req: any) {
+    return this.chatService.markUnread(chatId, req.user.userId);
+  }
+
+  @Get(':id/screenshot')
+  async getScreenshotMessages(
+    @Param('id') chatId: string,
+    @Request() req: any,
+    @Headers('x-chat-unlock') unlock?: string,
+  ) {
+    await this.privacy.assertUnlocked(req.user.userId, chatId, unlock);
+    const messages = await this.chatService.getScreenshotMessages(chatId, req.user.userId);
+    this.chatGateway.notifyRead(chatId, req.user.userId);
+    return messages;
+  }
+
+  /** Opens a view-limited message, spending one of the caller's views. */
+  @Post('messages/:messageId/view')
+  async openMessage(
+    @Param('messageId') messageId: string,
+    @Request() req: any,
+    @Headers('x-chat-unlock') unlock?: string,
+  ) {
+    const userId = req.user.userId;
+    const opened = await this.selfDestruct.view(userId, messageId, (chatId) =>
+      this.privacy.assertUnlocked(userId, chatId, unlock),
+    );
+    this.chatGateway.emitToChat(opened.chatId, 'message_opened', {
+      id: messageId,
+      chatId: opened.chatId,
+      userId,
+      viewsUsed: opened.viewsUsed,
+      destroyed: opened.destroyed,
+    });
+    return opened;
   }
 
   // Sets the default wallpaper applied to every chat this user has —

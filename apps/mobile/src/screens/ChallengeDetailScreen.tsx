@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, TouchableOpacity, FlatList, Image, ActivityIndicator,
-  Modal, TextInput, KeyboardAvoidingView, Platform, Alert,
+  Modal, KeyboardAvoidingView, Platform, Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,6 +13,7 @@ import { fetchApi } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import PlatformWidget from '../components/widgets/PlatformWidget';
 import { decodePlatformWidget } from '../components/widgets/platformWidgetData';
+import ChatInput from '../components/chat/ChatInput';
 
 function EntryMedia({ mediaUrl, mediaType, style }: { mediaUrl: string; mediaType?: string; style: any }) {
   const isVideo = mediaType === 'VIDEO';
@@ -452,13 +453,12 @@ export default function ChallengeDetailScreen({ route, navigation }: any) {
               />
 
               <View style={styles.inputContainer}>
-                <TextInput
+                <ChatInput onSend={postComment}
                   style={styles.input}
                   placeholder="Write a comment…"
                   placeholderTextColor={COLORS.textMuted}
                   value={commentText}
                   onChangeText={setCommentText}
-                  multiline
                 />
                 <TouchableOpacity
                   style={styles.postBtn}

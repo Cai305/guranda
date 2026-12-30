@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, ActivityIndicator, Image, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -7,6 +7,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
 import { CommunityPostDto, CommunityPostCommentDto } from '@mxit2/types';
+import ChatInput from '../components/chat/ChatInput';
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -68,15 +69,15 @@ export default function CommunityPostScreen({ route }: any) {
     commentAuthor: { color: COLORS.text, fontWeight: '700', fontSize: 12 },
     commentText: { color: COLORS.text, fontSize: 13, marginTop: 2 },
     composer: {
-      flexDirection: 'row', alignItems: 'center', gap: 10, padding: SPACING.lg,
+      flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingVertical: 8,
       borderTopWidth: 1, borderTopColor: COLORS.border,
     },
     commentInput: {
-      flex: 1, backgroundColor: COLORS.surface, color: COLORS.text, borderRadius: 999,
-      paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1, borderColor: COLORS.border, fontSize: 14,
+      flex: 1, backgroundColor: COLORS.surface, color: COLORS.text, borderRadius: 18,
+      borderWidth: 1, borderColor: COLORS.border,
     },
     sendBtn: {
-      width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primary,
+      width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.primary,
       alignItems: 'center', justifyContent: 'center',
     },
     sendBtnDisabled: { opacity: 0.5 },
@@ -155,7 +156,7 @@ export default function CommunityPostScreen({ route }: any) {
         />
 
         <View style={styles.composer}>
-          <TextInput
+          <ChatInput onSend={sendComment}
             style={styles.commentInput}
             placeholder="Write a comment…"
             placeholderTextColor={COLORS.textMuted}
