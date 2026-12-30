@@ -309,7 +309,7 @@ function MyCard({ navigation, onBack }: { navigation: any; onBack: () => void })
             {!chats ? <ActivityIndicator color={COLORS.primary} style={{ margin: 24 }} /> : !chats.length ? (
               <View style={{ paddingHorizontal: 18, gap: 12 }}>
                 <Text style={{ color: COLORS.textMuted }}>You have no chats yet.</Text>
-                <BigButton label="Find people" onPress={() => { setChatsOpen(false); navigation.navigate('Main', { screen: 'Chat', params: { screen: 'AddContact' } }); }} />
+                <BigButton label="Find people" onPress={() => { setChatsOpen(false); navigation.navigate('AddContact'); }} />
               </View>
             ) : (
               <ScrollView>

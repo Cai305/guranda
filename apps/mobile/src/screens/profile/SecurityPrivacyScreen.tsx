@@ -361,7 +361,7 @@ export default function SecurityPrivacyScreen({ navigation }: any) {
         <View style={styles.card}>
           <TouchableOpacity
             style={styles.clickableRow}
-            onPress={() => navigation.navigate('Main', { screen: 'Chat', params: { screen: 'PrivateChats', initial: false } })}
+            onPress={() => navigation.navigate('PrivateChats')}
           >
             <View style={styles.infoCol}>
               <Text style={styles.rowLabel}>Locked & hidden chats</Text>
@@ -433,7 +433,7 @@ export default function SecurityPrivacyScreen({ navigation }: any) {
       </ScrollView>
 
       {/* Change Password Modal */}
-      <Modal visible={passwordModalVisible} animationType="slide" transparent={true}>
+      <Modal visible={passwordModalVisible} onRequestClose={() => setPasswordModalVisible(false)} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>

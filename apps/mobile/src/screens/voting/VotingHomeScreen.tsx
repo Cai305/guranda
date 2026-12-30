@@ -190,7 +190,7 @@ export default function VotingHomeScreen({ navigation }: any) {
       <View style={styles.header}>
         <SessionHeaderActions
           navigation={navigation}
-          session={{ id: 'voting', label: 'Ballot', icon: 'checkmark-done-circle', gradient: GRADIENTS.aurora, route: { name: 'Main', params: { screen: 'Life', params: { screen: 'VotingHome' } } } }}
+          session={{ id: 'voting', label: 'Ballot', icon: 'checkmark-done-circle', gradient: GRADIENTS.aurora, route: { name: 'VotingHome' } }}
         />
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Ballot</Text>

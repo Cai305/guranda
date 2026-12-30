@@ -151,7 +151,7 @@ export default function PoolLobbyScreen({ navigation }: any) {
               label: '8-Ball Pool',
               icon: 'ellipse',
               gradient: GRADIENTS.emerald,
-              route: { name: 'Main', params: { screen: 'Life', params: { screen: 'PoolLobby' } } },
+              route: { name: 'PoolLobby' },
             }}
           />
           <Text style={TYPOGRAPHY.h2}>8-Ball Pool</Text>

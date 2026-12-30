@@ -124,7 +124,7 @@ export default function FiveCardsLobbyScreen({ navigation }: any) {
             label: '5 Cards',
             icon: 'albums',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'FiveCardsLobby' } } },
+            route: { name: 'FiveCardsLobby' },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>5 Cards</Text>
@@ -179,7 +179,7 @@ export default function FiveCardsLobbyScreen({ navigation }: any) {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.tertiaryBtn} onPress={() => navigation.navigate('CardsHome')}>
+        <TouchableOpacity style={styles.tertiaryBtn} onPress={() => navigation.popTo('CardsHome')}>
           <Ionicons name="people" size={16} color={COLORS.textMuted} />
           <Text style={styles.tertiaryBtnText}>Public & private rooms</Text>
         </TouchableOpacity>

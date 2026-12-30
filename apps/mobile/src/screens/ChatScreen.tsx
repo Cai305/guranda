@@ -974,7 +974,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       key: 'games',
       label: 'Games',
       renderIcon: () => <Ionicons name="game-controller-outline" size={30} color="#10B981" />,
-      onPress: () => { setShowActionsTray(false); navigation.navigate('Life', { screen: 'LudoLobby' }); },
+      onPress: () => { setShowActionsTray(false); navigation.navigate('LudoLobby'); },
     },
     {
       key: 'location',

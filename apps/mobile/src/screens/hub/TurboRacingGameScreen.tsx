@@ -198,8 +198,8 @@ export default function TurboRacingGameScreen({ navigation, route }: any) {
             icon: 'speedometer',
             gradient: GRADIENTS.crimson,
             route: raceId
-              ? { name: 'Main', params: { screen: 'Life', params: { screen: 'TurboRacingGame', params: { raceId } } } }
-              : { name: 'Main', params: { screen: 'Life', params: { screen: 'TurboRacingLobby' } } },
+              ? { name: 'TurboRacingGame', params: { raceId } }
+              : { name: 'TurboRacingLobby' },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Turbo Racing</Text>

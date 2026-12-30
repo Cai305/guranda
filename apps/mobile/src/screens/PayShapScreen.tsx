@@ -10,6 +10,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
 import { formatCurrency } from '../utils/format';
 import { payshapBank } from '../config/payshapBanks';
+import { useHardwareBack } from '../navigation/useHardwareBack';
 
 type LookupResult = {
   userId: string;
@@ -108,6 +109,14 @@ export default function PayShapScreen({ navigation }: any) {
 
   const backToEnter = () => { setSendStep('enter'); setRecipient(null); setSelectedBankId(null); };
   const backToPicking = () => setSendStep('picking');
+  useHardwareBack(
+    (tab === 'send' && (sendStep === 'picking' || sendStep === 'amount')) || (tab === 'request' && reqStep === 'amount'),
+    () => {
+      if (tab === 'request') { setReqStep('enter'); setReqPayer(null); }
+      else if (sendStep === 'amount') backToPicking();
+      else backToEnter();
+    },
+  );
 
   const continueToAmount = () => {
     if (!selectedBankId) return;

@@ -6,6 +6,7 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 import * as api from '../../data/liveCategoryApi';
 import { formatCurrency } from '../../utils/format';
 import { registerLiveCategoryPanel, getLiveCategoryPanel } from './liveCategoryRegistry';
+import { openHostChat } from './openHostChat';
 import './categories/rideLivePanel';
 
 const panelStylesFactory = ({ COLORS, TYPOGRAPHY, RADIUS, SPACING }: any) => ({
@@ -81,8 +82,8 @@ const shoppingCardStylesFactory = ({ COLORS, RADIUS, SPACING }: any) => ({
 // `categoryEvent` from useLiveSocket so every viewer sees updates
 // as they happen, not just the one who triggered them.
 export default function LiveCategoryViewerPanel({
-  categoryId, roomId, navigation, categoryEvent,
-}: { categoryId: string; roomId: string; navigation: any; categoryEvent: { type: string; payload: any; nonce: number } | null }) {
+  categoryId, roomId, navigation, categoryEvent, host,
+}: { categoryId: string; roomId: string; navigation: any; categoryEvent: { type: string; payload: any; nonce: number } | null; host?: { id: string; name: string } }) {
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -119,6 +120,7 @@ export default function LiveCategoryViewerPanel({
       roomId={roomId}
       state={state}
       navigation={navigation}
+      host={host}
       run={run}
       error={error}
       success={success}
@@ -306,14 +308,14 @@ function GamingViewer({ state, navigation }: any) {
 }
 
 // ── Business Live ────────────────────────────────────────────────────────
-function BusinessViewer({ roomId, run, error, busy, navigation }: any) {
+function BusinessViewer({ roomId, run, error, busy, navigation, host }: any) {
   const styles = useThemedStyles(panelStylesFactory);
   return (
     <Panel title="Networking">
       <TouchableOpacity
         style={styles.actionBtn}
         disabled={busy}
-        onPress={() => run(() => api.connectWithHost(roomId), (chat: any) => navigation.navigate('Chat', { chatId: chat.id }))}
+        onPress={() => run(() => api.connectWithHost(roomId), (chat: any) => openHostChat(navigation, chat, host))}
       >
         {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.actionBtnText}>Connect with host</Text>}
       </TouchableOpacity>

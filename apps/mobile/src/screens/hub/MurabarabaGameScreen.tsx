@@ -278,8 +278,8 @@ export default function MurabarabaGameScreen({ navigation, route }: any) {
             icon: 'apps',
             gradient: GRADIENTS.sunset,
             route: isOnline && gameId
-              ? { name: 'Main', params: { screen: 'Life', params: { screen: 'MurabarabaGame', params: { mode: 'online', gameId } } } }
-              : { name: 'Main', params: { screen: 'Life', params: { screen: 'MurabarabaLobby' } } },
+              ? { name: 'MurabarabaGame', params: { mode: 'online', gameId } }
+              : { name: 'MurabarabaLobby' },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Murabaraba</Text>

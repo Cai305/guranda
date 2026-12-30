@@ -26,13 +26,21 @@ const ActiveSessionContext = createContext<ActiveSessionContextType | null>(null
 
 const STORAGE_KEY = '@lifeos_minimized_session';
 
+// Sessions saved by older versions point through the tab that used to hold the games.
+function currentRoute(route: ActiveSession['route']): ActiveSession['route'] {
+  const nested = route.name === 'Main' && route.params?.screen === 'Life' ? route.params.params : null;
+  return nested?.screen ? { name: nested.screen, params: nested.params } : route;
+}
+
 export function ActiveSessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<ActiveSession | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
       .then(raw => {
-        if (raw) setSession(JSON.parse(raw));
+        if (!raw) return;
+        const saved: ActiveSession = JSON.parse(raw);
+        setSession({ ...saved, route: currentRoute(saved.route) });
       })
       .catch(() => {});
   }, []);

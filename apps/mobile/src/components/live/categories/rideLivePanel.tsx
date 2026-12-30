@@ -5,6 +5,7 @@ import { useThemedStyles } from '../../../theme/useThemedStyles';
 import * as api from '../../../data/liveCategoryApi';
 import { formatCurrency } from '../../../utils/format';
 import { registerLiveCategoryPanel } from '../liveCategoryRegistry';
+import { openHostChat } from '../openHostChat';
 
 // ── Ride Live ────────────────────────────────────────────────────────────
 // Lives in its own file (unlike the other 11 categories, which are still
@@ -126,8 +127,8 @@ function RideHost({ roomId, run, error, busy }: { roomId: string; run: RunFn; er
 }
 
 // ── Viewer ───────────────────────────────────────────────────────────────
-function RideViewer({ roomId, state, run, error, busy, navigation }: {
-  roomId: string; state: any; run: RunFn; error: string; busy: boolean; navigation: any;
+function RideViewer({ roomId, state, run, error, busy, navigation, host }: {
+  roomId: string; state: any; run: RunFn; error: string; busy: boolean; navigation: any; host?: { id: string; name: string };
 }) {
   const styles = useRidePanelStyles();
   const status: RideDriverStatus | null = state?.rideDriverStatus || null;
@@ -136,7 +137,7 @@ function RideViewer({ roomId, state, run, error, busy, navigation }: {
 
   const connect = () => run(
     () => api.connectWithHost(roomId),
-    (chat: any) => navigation.navigate('Chat', { chatId: chat.id }),
+    (chat: any) => openHostChat(navigation, chat, host),
   );
 
   return (

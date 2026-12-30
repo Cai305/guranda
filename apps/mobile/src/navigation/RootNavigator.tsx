@@ -6,6 +6,23 @@ import * as SplashScreen from 'expo-splash-screen';
 import { COLORS } from '../theme';
 import AuthNavigator from './AuthNavigator';
 import BottomTabNavigator from './BottomTabNavigator';
+import { miniAppScreens } from './miniAppScreens';
+import { backToTabs } from './backToTabs';
+import ProtectedChatRoom from '../screens/ProtectedChatRoom';
+import PrivateChatsScreen from '../screens/PrivateChatsScreen';
+import AddContactScreen from '../screens/AddContactScreen';
+import CreateGroupScreen from '../screens/CreateGroupScreen';
+import WalletDashboardScreen from '../screens/WalletDashboardScreen';
+import WalletTransactionsScreen from '../screens/WalletTransactionsScreen';
+import SendScreen from '../screens/SendScreen';
+import DepositScreen from '../screens/DepositScreen';
+import RequestMoneyScreen from '../screens/RequestMoneyScreen';
+import PaymentRequestsScreen from '../screens/PaymentRequestsScreen';
+import NotificationsScreen from '../screens/NotificationsScreen';
+import AirPayScreen from '../screens/AirPayScreen';
+import PayShapScreen from '../screens/PayShapScreen';
+import PayShapLinkScreen from '../screens/PayShapLinkScreen';
+import PayShapAirPayScreen from '../screens/PayShapAirPayScreen';
 import CreatePostScreen from '../screens/CreatePostScreen';
 import PostCommentsScreen from '../screens/PostCommentsScreen';
 import ChallengeDetailScreen from '../screens/ChallengeDetailScreen';
@@ -204,12 +221,30 @@ export default function RootNavigator() {
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <Stack.Navigator screenOptions={{ headerShown: false }} UNSTABLE_router={backToTabs}>
       {!isAuthenticated ? (
         <Stack.Screen name="Auth" component={AuthNavigator} />
       ) : (
         <>
           <Stack.Screen name="Main" component={BottomTabNavigator} />
+          {miniAppScreens(Stack)}
+          {/* Also in the Chat and Home tabs. Opened from anywhere else they go
+              on top of the current screen, so Back returns to it. */}
+          <Stack.Screen name="ChatRoom" component={ProtectedChatRoom} />
+          <Stack.Screen name="PrivateChats" component={PrivateChatsScreen} />
+          <Stack.Screen name="AddContact" component={AddContactScreen} />
+          <Stack.Screen name="CreateGroup" component={CreateGroupScreen} />
+          <Stack.Screen name="WalletHome" component={WalletDashboardScreen} />
+          <Stack.Screen name="WalletTransactions" component={WalletTransactionsScreen} />
+          <Stack.Screen name="Send" component={SendScreen} />
+          <Stack.Screen name="Deposit" component={DepositScreen} />
+          <Stack.Screen name="RequestMoney" component={RequestMoneyScreen} />
+          <Stack.Screen name="AirPay" component={AirPayScreen} />
+          <Stack.Screen name="PayShap" component={PayShapScreen} />
+          <Stack.Screen name="PayShapLink" component={PayShapLinkScreen} />
+          <Stack.Screen name="PayShapAirPay" component={PayShapAirPayScreen} />
+          <Stack.Screen name="PaymentRequests" component={PaymentRequestsScreen} />
+          <Stack.Screen name="Notifications" component={NotificationsScreen} />
           <Stack.Screen name="CreatePost" component={CreatePostScreen} />
           <Stack.Screen name="PostComments" component={PostCommentsScreen} />
           <Stack.Screen name="ChallengeDetail" component={ChallengeDetailScreen} />

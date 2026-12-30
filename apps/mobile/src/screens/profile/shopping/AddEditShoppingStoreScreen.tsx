@@ -64,7 +64,7 @@ export default function AddEditShoppingStoreScreen({ navigation, route }: any) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.message || 'Failed to save');
       }
-      navigation.navigate('MyShoppingStore');
+      navigation.popTo('MyShoppingStore');
     } catch (e: any) {
       setError(e.message || 'Something went wrong');
     } finally {

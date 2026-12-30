@@ -109,7 +109,7 @@ function EntryCard({ entry, onLike, onComment, onVote, navigation }: {
             </LinearGradient>
           </TouchableOpacity>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TouchableOpacity onPress={() => navigation?.navigate('Profile', { userId: entry.user.id })}>
+            <TouchableOpacity onPress={() => navigation?.navigate('UserProfile', { userId: entry.user.id, username: entry.user.username, avatarUrl: avatar })}>
               <Image source={{ uri: avatar }} style={{ width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, borderColor: '#fff' }} />
             </TouchableOpacity>
             <View style={{ flex: 1 }}>

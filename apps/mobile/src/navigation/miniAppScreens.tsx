@@ -1,5 +1,4 @@
 import React from 'react';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import LifeScreen from '../screens/LifeScreen';
 import HubScreen from '../screens/HubScreen';
 import GamesScreen from '../screens/hub/GamesScreen';
@@ -28,7 +27,6 @@ import WordBattleLobbyScreen from '../screens/hub/WordBattleLobbyScreen';
 import WordleDuelScreen from '../screens/hub/WordleDuelScreen';
 import BoggleScreen from '../screens/hub/BoggleScreen';
 import ScrabbleScreen from '../screens/hub/ScrabbleScreen';
-import ExternalAppScreen from '../screens/hub/ExternalAppScreen';
 import EatHomeScreen from '../screens/eat/EatHomeScreen';
 import EatStoreScreen from '../screens/eat/EatStoreScreen';
 import EatCartScreen from '../screens/eat/EatCartScreen';
@@ -72,8 +70,6 @@ import VoterRollScreen from '../screens/voting/VoterRollScreen';
 import BiometricCheckInScreen from '../screens/voting/BiometricCheckInScreen';
 import CastVoteScreen from '../screens/voting/CastVoteScreen';
 import VoteReceiptScreen from '../screens/voting/VoteReceiptScreen';
-import CreatePollScreen from '../screens/voting/CreatePollScreen';
-import PollScreen from '../screens/voting/PollScreen';
 import LearningHomeScreen from '../screens/learning/LearningHomeScreen';
 import CourseDetailScreen from '../screens/learning/CourseDetailScreen';
 import TutorDetailScreen from '../screens/learning/TutorDetailScreen';
@@ -124,11 +120,11 @@ import ScanToPayMyReceiptsScreen from '../screens/scan-to-pay/ScanToPayMyReceipt
 import ScanToPayMerchantCheckoutScreen from '../screens/scan-to-pay/ScanToPayMerchantCheckoutScreen';
 import ScanToPaySecurityScreen from '../screens/scan-to-pay/ScanToPaySecurityScreen';
 
-const Stack = createNativeStackNavigator();
-
-export default function HubStackNavigator() {
+// Mini apps and games. They sit on the root stack so Back returns to wherever
+// they were opened from: a chat, Home, a notification, another mini app.
+export function miniAppScreens(Stack: any) {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false }}>
+    <>
       <Stack.Screen name="LifeHome" component={LifeScreen} />
       <Stack.Screen name="Hub" component={HubScreen} />
       <Stack.Screen name="Games" component={GamesScreen} />
@@ -168,7 +164,6 @@ export default function HubStackNavigator() {
       <Stack.Screen name="ScanToPayMerchantCheckout" component={ScanToPayMerchantCheckoutScreen} />
       <Stack.Screen name="ScanToPaySecurity" component={ScanToPaySecurityScreen} />
       <Stack.Screen name="Category" component={CategoryScreen} />
-      <Stack.Screen name="ExternalApp" component={ExternalAppScreen} />
       <Stack.Screen name="EatHome" component={EatHomeScreen} />
       <Stack.Screen name="EatStore" component={EatStoreScreen} />
       <Stack.Screen name="EatCart" component={EatCartScreen} />
@@ -212,8 +207,6 @@ export default function HubStackNavigator() {
       <Stack.Screen name="BiometricCheckIn" component={BiometricCheckInScreen} />
       <Stack.Screen name="CastVote" component={CastVoteScreen} />
       <Stack.Screen name="VoteReceipt" component={VoteReceiptScreen} />
-      <Stack.Screen name="CreatePoll" component={CreatePollScreen} />
-      <Stack.Screen name="PollDetail" component={PollScreen} />
       <Stack.Screen name="LearningHome" component={LearningHomeScreen} />
       <Stack.Screen name="CourseDetail" component={CourseDetailScreen} />
       <Stack.Screen name="TutorDetail" component={TutorDetailScreen} />
@@ -253,6 +246,6 @@ export default function HubStackNavigator() {
       <Stack.Screen name="CardsTournamentBracket" component={CardsTournamentBracketScreen} />
       <Stack.Screen name="CardsDailyChallenges" component={CardsDailyChallengesScreen} />
       <Stack.Screen name="FriendsList" component={FriendsListScreen} />
-    </Stack.Navigator>
+    </>
   );
 }

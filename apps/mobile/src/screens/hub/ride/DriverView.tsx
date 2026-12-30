@@ -14,6 +14,7 @@ import {
   ActionButton, BigButton, CarArt, FALLBACK_CENTER, ListRow, Notice, PersonFace, RIDE_CLASS_NAMES, RideClassId,
   RidePalette, RideSheet, RoundIcon, clock, kmText, money, personName, useRidePalette,
 } from './rideUi';
+import { useHardwareBack } from '../../../navigation/useHardwareBack';
 
 /** How long a request stays on screen before it's passed up. */
 const REQUEST_SECONDS = 20;
@@ -45,6 +46,7 @@ export default function DriverView({ navigation }: { navigation?: any }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<'vehicle' | 'trips' | 'cancel' | null>(null);
+  useHardwareBack(panel !== null, () => setPanel(null));
   const [form, setForm] = useState({ vehicleMake: '', vehicleModel: '', vehicleColor: '', vehiclePlate: '', vehicleClass: 'GO' as RideClassId });
   const [pin, setPin] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -263,10 +265,7 @@ export default function DriverView({ navigation }: { navigation?: any }) {
     if (!navigation || !rider?.id) return;
     const { ok, data } = await postJson('/chats/direct', { targetUserId: rider.id });
     if (!ok) { setNotice('Could not open the chat.'); return; }
-    navigation.navigate('Chat', {
-      screen: 'ChatRoom',
-      params: { roomId: data.id, roomName: riderName, roomType: 'DIRECT', targetUserId: rider.id },
-    });
+    navigation.navigate('ChatRoom', { roomId: data.id, roomName: riderName, roomType: 'DIRECT', targetUserId: rider.id });
   };
 
   // ── Map ───────────────────────────────────────────────────────────────────

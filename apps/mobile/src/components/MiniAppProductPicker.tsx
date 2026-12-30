@@ -144,7 +144,7 @@ export default function MiniAppProductPicker({ visible, onClose, onSendProduct }
   }));
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (step === 'products') { setStep('apps'); setSearch(''); } else onClose(); }}>
       <View style={styles.sheet}>
         {/* Drag handle */}
         <View style={styles.handle} />

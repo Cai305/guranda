@@ -120,7 +120,7 @@ export default function LiveHostScreen({ navigation, route }: any) {
       if (isReal && roomId) {
         try { await endRoom(roomId); } catch { /* room may already be gone */ }
       }
-      navigation.navigate('Live');
+      navigation.popTo('Live');
     };
     // Alert.alert is a no-op on react-native-web (no confirm dialog ever
     // appears there), so the End button would silently do nothing — use

@@ -76,7 +76,7 @@ export default function PerformancePreviewScreen({ navigation, route }: any) {
         navigation.popToTop();
       } else {
         Alert.alert('Saved as draft', 'Find it under My Drafts whenever you want to finish it.');
-        navigation.navigate('PerformanceDrafts');
+        navigation.popTo('PerformanceDrafts');
       }
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Something went wrong.');

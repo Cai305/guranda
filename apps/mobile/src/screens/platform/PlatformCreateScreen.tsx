@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { WC_TYPES, PLATFORM_COLORS, DAY_SHORT, DAY_NAMES, slotLabel, WcType } from '../../config/watercooler';
 import { createPlatform, PlanDay } from '../../data/platformApi';
 import { ScreenShell, Card, Label, BigButton, Toggle, accentOf } from './kit';
+import { useHardwareBack } from '../../navigation/useHardwareBack';
 
 // Create your platform: 3 steps (name + colour, what you go live with, when),
 // then a "you're set" screen. Nothing is saved until the last step.
@@ -22,6 +23,7 @@ export default function PlatformCreateScreen({ navigation }: any) {
   const [remind, setRemind] = useState(true);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
+  useHardwareBack(step > 0 && !done, () => setStep(step - 1));
 
   const accent = accentOf(colorIdx);
 
@@ -57,7 +59,7 @@ export default function PlatformCreateScreen({ navigation }: any) {
             {nextDay >= 0 ? `Your first planned live is ${DAY_NAMES[nextDay]} at ${slotLabel(t)}. ` : ''}
             {remind ? 'Your followers will be reminded 15 minutes before.' : 'You can turn reminders on any time.'}
           </Text>
-          <BigButton label="Go to my platform" tint={accent.hex} ink={accent.ink} onPress={() => navigation.replace('PlatformHome')} />
+          <BigButton label="Go to my platform" tint={accent.hex} ink={accent.ink} onPress={() => navigation.popTo('PlatformHome')} />
           <BigButton label="Go live now" ghost onPress={() => navigation.replace('GoLive')} />
         </View>
       </ScreenShell>

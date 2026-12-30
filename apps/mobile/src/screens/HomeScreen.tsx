@@ -51,9 +51,9 @@ export default function HomeScreen({ navigation }: any) {
   const YOUR_LIFE_ITEMS: LifeModule[] = [
     { id: 'live_module', name: 'Live', icon: 'radio', gradient: GRADIENTS.live, status: 'live', tagline: 'Broadcast to the world', description: '', features: [], route: { name: 'LiveCategories' } },
     { id: 'discovery_module', name: 'Discovery', icon: 'play-circle', gradient: GRADIENTS.crimson, status: 'live', tagline: 'Videos tailored to you', description: '', features: [], route: { name: 'Discovery' } },
-    { id: 'games_installed', name: 'Games', icon: 'game-controller', gradient: GRADIENTS.aurora, status: 'live', tagline: 'Your installed games', description: '', features: [], route: { name: 'Life', params: { screen: 'Games', params: { mode: 'installed-games' } } } },
-    { id: 'miniapps_installed', name: 'Mini Apps', icon: 'apps', gradient: GRADIENTS.emerald, status: 'live', tagline: 'Your installed mini apps', description: '', features: [], route: { name: 'Life', params: { screen: 'Hub', params: { mode: 'installed-miniapps' } } } },
-    { id: 'store_module', name: 'Store', icon: 'storefront', gradient: GRADIENTS.primary, status: 'live', tagline: 'Get new apps & games', description: '', features: [], route: { name: 'Life', params: { screen: 'Hub', params: { mode: 'store' } } } },
+    { id: 'games_installed', name: 'Games', icon: 'game-controller', gradient: GRADIENTS.aurora, status: 'live', tagline: 'Your installed games', description: '', features: [], route: { name: 'Games', params: { mode: 'installed-games' } } },
+    { id: 'miniapps_installed', name: 'Mini Apps', icon: 'apps', gradient: GRADIENTS.emerald, status: 'live', tagline: 'Your installed mini apps', description: '', features: [], route: { name: 'Hub', params: { mode: 'installed-miniapps' } } },
+    { id: 'store_module', name: 'Store', icon: 'storefront', gradient: GRADIENTS.primary, status: 'live', tagline: 'Get new apps & games', description: '', features: [], route: { name: 'Hub', params: { mode: 'store' } } },
     // TEMP for testing: the 21:00 "secret unlock" gate is disabled — shown
     // any time once linked to a partner. Re-add `&& isAfter9pm` below to
     // restore the original after-dark-only behavior. Mirrors LifeScreen.
@@ -160,10 +160,7 @@ export default function HomeScreen({ navigation }: any) {
       navigation.navigate('CompanionChat', { companionId, companionName: item.name });
       return;
     }
-    navigation.navigate('Chat', {
-      screen: 'ChatRoom',
-      params: { roomId: item.id, roomName: item.name, roomType: item.type, targetUserId: item.targetUserId },
-    });
+    navigation.navigate('ChatRoom', { roomId: item.id, roomName: item.name, roomType: item.type, targetUserId: item.targetUserId });
   };
 
   const openGame = (game: typeof GAMES[number]) => {
@@ -176,10 +173,10 @@ export default function HomeScreen({ navigation }: any) {
         features: game.features,
       });
     } else if (isInstalled(game.id)) {
-      navigation.navigate('Life', { screen: game.route! });
+      navigation.navigate(game.route!);
     } else {
       // Not installed yet — the install prompt lives on the Games screen itself.
-      navigation.navigate('Life', { screen: 'Games' });
+      navigation.navigate('Games');
     }
   };
 
@@ -669,7 +666,7 @@ export default function HomeScreen({ navigation }: any) {
         <OpportunitiesCarousel navigation={navigation} />
 
         {/* ===== Your Life — the 4 top-level doors, same as the Life tab ===== */}
-        <SectionHeader title="Your Life" onSeeAll={() => navigation.navigate('Life')} />
+        <SectionHeader title="Your Life" onSeeAll={() => navigation.navigate('LifeHome')} />
         <View style={styles.moduleGrid}>
           {YOUR_LIFE_ITEMS.map(m => (
             <ModuleCard key={m.id} module={m} onPress={mod => navigation.navigate(mod.route!.name, mod.route!.params)} />
@@ -699,7 +696,7 @@ export default function HomeScreen({ navigation }: any) {
         {/* ===== Games ===== */}
         <SectionHeader
           title="Games"
-          onSeeAll={() => navigation.navigate('Life', { screen: 'Games' })}
+          onSeeAll={() => navigation.navigate('Games')}
         />
         <FlatList
           horizontal
@@ -769,7 +766,7 @@ export default function HomeScreen({ navigation }: any) {
         )}
 
         {/* ===== Trending & events ===== */}
-        <SectionHeader title="Upcoming events" onSeeAll={() => navigation.navigate('Life', { screen: 'EventsHome' })} />
+        <SectionHeader title="Upcoming events" onSeeAll={() => navigation.navigate('EventsHome')} />
         {upcomingEvents.length > 0 ? (
           <View style={{ paddingHorizontal: SPACING.lg, gap: SPACING.md }}>
             {upcomingEvents.map(ev => (
@@ -777,7 +774,7 @@ export default function HomeScreen({ navigation }: any) {
                 key={ev.id}
                 style={styles.eventRow}
                 activeOpacity={0.8}
-                onPress={() => navigation.navigate('Life', { screen: 'EventDetail', params: { eventId: ev.id } })}
+                onPress={() => navigation.navigate('EventDetail', { eventId: ev.id })}
               >
                 <View style={[styles.eventIcon, { backgroundColor: COLORS.secondary + '22' }]}>
                   <Ionicons name={(EVENT_CATEGORY_ICONS[ev.category] || 'calendar') as any} size={20} color={COLORS.secondary} />
@@ -795,7 +792,7 @@ export default function HomeScreen({ navigation }: any) {
           <TouchableOpacity
             style={styles.emptyCard}
             activeOpacity={0.8}
-            onPress={() => navigation.navigate('Life', { screen: 'EventsHome' })}
+            onPress={() => navigation.navigate('EventsHome')}
           >
             <Ionicons name="calendar-outline" size={22} color={COLORS.secondary} />
             <Text style={styles.emptyCardText}>No upcoming events yet — browse Events</Text>
@@ -832,7 +829,7 @@ export default function HomeScreen({ navigation }: any) {
         {/* ===== Explore Mini Apps ===== */}
         <SectionHeader
           title="Explore Mini Apps"
-          onSeeAll={() => navigation.navigate('Life', { screen: 'Hub', params: { mode: 'store' } })}
+          onSeeAll={() => navigation.navigate('Hub', { mode: 'store' })}
         />
         <FlatList
           horizontal
@@ -844,7 +841,7 @@ export default function HomeScreen({ navigation }: any) {
             <ModuleCard
               module={item}
               size="wide"
-              onPress={() => navigation.navigate('Life', { screen: 'Hub', params: { mode: 'store' } })}
+              onPress={() => navigation.navigate('Hub', { mode: 'store' })}
             />
           )}
         />

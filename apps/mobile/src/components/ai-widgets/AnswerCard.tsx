@@ -31,17 +31,17 @@ const KINDS: Record<string, { icon: Icon; colors: [string, string] }> = {
   game: { icon: 'game-controller', colors: ['#4338CA', '#9333EA'] },
 };
 
-const SCREENS: Record<string, { label: string; tab: string; screen: string }> = {
-  wallet: { label: 'Open wallet', tab: 'Home', screen: 'WalletHome' },
-  send_money: { label: 'Send money', tab: 'Home', screen: 'Send' },
-  travel: { label: 'Open Travel', tab: 'Life', screen: 'TravelHome' },
-  events: { label: 'Open Events', tab: 'Life', screen: 'EventsHome' },
-  food: { label: 'Open Eat', tab: 'Life', screen: 'EatHome' },
-  shopping: { label: 'Open Shopping', tab: 'Life', screen: 'ShoppingHome' },
-  ride: { label: 'Open Ride', tab: 'Life', screen: 'Ride' },
-  games: { label: 'Open Games', tab: 'Life', screen: 'Games' },
-  health: { label: 'Open Health', tab: 'Life', screen: 'HealthHome' },
-  finance: { label: 'Open Finance', tab: 'Life', screen: 'FinanceHome' },
+const SCREENS: Record<string, { label: string; screen: string }> = {
+  wallet: { label: 'Open wallet', screen: 'WalletHome' },
+  send_money: { label: 'Send money', screen: 'Send' },
+  travel: { label: 'Open Travel', screen: 'TravelHome' },
+  events: { label: 'Open Events', screen: 'EventsHome' },
+  food: { label: 'Open Eat', screen: 'EatHome' },
+  shopping: { label: 'Open Shopping', screen: 'ShoppingHome' },
+  ride: { label: 'Open Ride', screen: 'Ride' },
+  games: { label: 'Open Games', screen: 'Games' },
+  health: { label: 'Open Health', screen: 'HealthHome' },
+  finance: { label: 'Open Finance', screen: 'FinanceHome' },
 };
 
 // What the user has ticked or picked, and which cards already animated in. Kept outside the
@@ -363,7 +363,7 @@ export default function AnswerCard({ id, card, navigation, onPrompt }: Props) {
         {!!target && (
           <Tap
             style={styles.openBtn}
-            onPress={() => navigation.navigate('Main', { screen: target.tab, params: { screen: target.screen, initial: false } })}
+            onPress={() => navigation.navigate(target.screen)}
           >
             <Text style={styles.openText}>{target.label}</Text>
             <Ionicons name="arrow-forward" size={14} color={COLORS.secondary} />

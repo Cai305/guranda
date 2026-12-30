@@ -23,14 +23,8 @@ const VOTING_TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
 };
 
 export default function ElectionDetailScreen({ route, navigation }: any) {
-  const { electionId, fromChat } = route.params;
-  // The chat is still open on its own tab, so go back there rather than to the Life hub.
-  const back = () => {
-    // Taken before closing: a closed screen can no longer reach the tabs.
-    const tabs = fromChat ? navigation.getParent() : null;
-    navigation.goBack();
-    tabs?.navigate('Chat');
-  };
+  const { electionId } = route.params;
+  const back = () => navigation.goBack();
   const { theme } = useTheme();
   const { COLORS, SPACING } = theme;
   const styles = useThemedStyles(({ COLORS, TYPOGRAPHY, SPACING }) => ({

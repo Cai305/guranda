@@ -148,7 +148,7 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
               label: 'Word Battle',
               icon: 'text',
               gradient: GRADIENTS.emerald,
-              route: { name: 'Main', params: { screen: 'Life', params: { screen: 'WordBattleLobby' } } },
+              route: { name: 'WordBattleLobby' },
             }}
           />
           <Text style={TYPOGRAPHY.h2}>Word Battle</Text>

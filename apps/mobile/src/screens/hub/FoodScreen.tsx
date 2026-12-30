@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { Ionicons } from '@expo/vector-icons';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
+import { useHardwareBack } from '../../navigation/useHardwareBack';
 
 const RESTAURANTS = [
   { id: '1', name: 'Nando\'s Flame Grill', cuisine: 'Peri-Peri Chicken', rating: 4.6, deliveryTime: '25-35 min', icon: '🍗' },
@@ -27,6 +28,7 @@ export default function FoodScreen({ navigation }: any) {
   const { COLORS, TYPOGRAPHY, GRADIENTS } = theme;
   const [selectedRestaurant, setSelectedRestaurant] = useState<string | null>(null);
   const [cart, setCart] = useState<{ id: string; name: string; price: string; qty: number }[]>([]);
+  useHardwareBack(!!selectedRestaurant, () => { setSelectedRestaurant(null); setCart([]); });
   const [orderPlaced, setOrderPlaced] = useState(false);
 
   const styles = useThemedStyles(({ COLORS }) => ({
@@ -308,7 +310,7 @@ export default function FoodScreen({ navigation }: any) {
             label: 'Food Delivery',
             icon: 'fast-food',
             gradient: GRADIENTS.sunset,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Food' } } },
+            route: { name: 'Food' },
           }}
         />
         <Text style={TYPOGRAPHY.h3}>Food Delivery</Text>

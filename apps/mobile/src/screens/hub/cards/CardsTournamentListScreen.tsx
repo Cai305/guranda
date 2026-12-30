@@ -114,7 +114,7 @@ export default function CardsTournamentListScreen({ navigation }: any) {
         }
       />
 
-      <Modal visible={showCreate} transparent animationType="slide">
+      <Modal visible={showCreate} onRequestClose={() => setShowCreate(false)} transparent animationType="slide">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={TYPOGRAPHY.h3}>New Tournament</Text>

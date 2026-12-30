@@ -204,7 +204,7 @@ export default function BoggleScreen({ navigation, route }: any) {
             label: 'Boggle',
             icon: 'text',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Boggle', params: { gameId, wager } } } },
+            route: { name: 'Boggle', params: { gameId, wager } },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Boggle</Text>

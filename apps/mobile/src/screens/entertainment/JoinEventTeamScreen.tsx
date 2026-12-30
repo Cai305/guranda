@@ -68,7 +68,7 @@ export default function JoinEventTeamScreen({ navigation }: any) {
           >
             <Text style={styles.successBtnText}>{result.role === 'CO_MANAGER' ? 'Manage Event' : 'Start Scanning'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.navigate('MyEvents')}>
+          <TouchableOpacity onPress={() => navigation.popTo('MyEvents')}>
             <Text style={styles.successLink}>Back to My Events</Text>
           </TouchableOpacity>
         </View>

@@ -111,7 +111,7 @@ export default function LearningHomeScreen({ navigation }: any) {
             label: 'Learning',
             icon: 'school',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'LearningHome' } } },
+            route: { name: 'LearningHome' },
           }}
         />
         <View style={styles.headerCenter}>

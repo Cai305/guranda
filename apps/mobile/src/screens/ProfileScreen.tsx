@@ -696,7 +696,7 @@ export default function ProfileScreen({ navigation }: any) {
         <TouchableOpacity
           style={styles.card}
           activeOpacity={0.8}
-          onPress={() => navigation.navigate('Home', { screen: 'WalletHome' })}
+          onPress={() => navigation.navigate('WalletHome')}
         >
           <View style={styles.cardRow}>
             <View style={[styles.rowIcon, { backgroundColor: 'rgba(139, 92, 246, 0.15)' }]}>
@@ -856,7 +856,7 @@ export default function ProfileScreen({ navigation }: any) {
                 key={g.id}
                 style={[styles.cardRow, i < gameStats.length - 1 && styles.rowBorder]}
                 activeOpacity={0.7}
-                onPress={() => navigation.navigate('Life', { screen: 'Games' })}
+                onPress={() => navigation.navigate('Games')}
               >
                 <View style={[styles.rowIcon, { backgroundColor: 'rgba(34, 211, 238, 0.12)' }]}>
                   <Ionicons name={(GAME_ICON[g.id] ?? 'game-controller-outline') as any} size={20} color={COLORS.secondary} />
@@ -937,7 +937,7 @@ export default function ProfileScreen({ navigation }: any) {
       </ScrollView>
 
       {/* Developer Modal */}
-      <Modal visible={devModalVisible} animationType="slide" transparent={true}>
+      <Modal visible={devModalVisible} onRequestClose={() => setDevModalVisible(false)} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>

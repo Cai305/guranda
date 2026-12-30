@@ -139,7 +139,7 @@ export default function WorkHomeScreen({ navigation }: any) {
             label: 'Work',
             icon: 'briefcase',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'WorkHome' } } },
+            route: { name: 'WorkHome' },
           }}
         />
         <View style={styles.headerCenter}>

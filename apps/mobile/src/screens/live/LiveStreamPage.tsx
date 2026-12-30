@@ -697,6 +697,7 @@ export default function LiveStreamPage({ stream, navigation, isActive }: Props) 
               roomId={realStream.roomId}
               navigation={navigation}
               categoryEvent={categoryEvent}
+              host={stream?.creator}
             />
           </View>
         )}

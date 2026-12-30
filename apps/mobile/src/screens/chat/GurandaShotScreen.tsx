@@ -14,6 +14,7 @@ import { protectedHeaders } from '../../utils/chatLock';
 import { cardText, parseCard } from '../../utils/messagePreview';
 import { VEMOJI_CATALOG, parseVemojiMessage } from '@mxit2/types';
 import { captureView } from '../editor/captureView';
+import { useHardwareBack } from '../../navigation/useHardwareBack';
 
 interface ShotMessage {
   id: string;
@@ -65,6 +66,7 @@ export default function GurandaShotScreen({ navigation, route }: any) {
   const [error, setError] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [picking, setPicking] = useState(false);
+  useHardwareBack(picking, () => setPicking(false));
   const [hideNames, setHideNames] = useState(false);
   const [background, setBackground] = useState(0);
   const [making, setMaking] = useState(false);

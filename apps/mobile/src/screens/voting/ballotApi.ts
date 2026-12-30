@@ -64,7 +64,7 @@ export function closesLabel(closesAt: string | null, closed = false): string {
   return `Closes in ${Math.round(minutes / 1440)} days`;
 }
 
-/** Opens a Ballot screen from anywhere, including screens outside the Life tab. */
+/** Opens a Ballot screen from anywhere. */
 export function openBallot(navigation: any, screen: string, params?: object) {
-  navigation.navigate('Main', { screen: 'Life', params: { screen, params, initial: false } });
+  navigation.navigate(screen, params);
 }

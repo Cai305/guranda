@@ -242,7 +242,7 @@ export default function ScrabbleScreen({ navigation, route }: any) {
             label: 'Scrabble',
             icon: 'text',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Scrabble', params: { gameId, wager } } } },
+            route: { name: 'Scrabble', params: { gameId, wager } },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Scrabble</Text>
@@ -381,7 +381,7 @@ export default function ScrabbleScreen({ navigation, route }: any) {
         </View>
       )}
 
-      <Modal visible={!!blankPickerFor} transparent animationType="fade">
+      <Modal visible={!!blankPickerFor} onRequestClose={() => setBlankPickerFor(null)} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Blank tile — choose a letter</Text>

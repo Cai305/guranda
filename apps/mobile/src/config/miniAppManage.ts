@@ -187,7 +187,7 @@ export const MINI_APP_MANAGE_REGISTRY: MiniAppManageEntry[] = [
     // MyCarListings only lives inside the Life tab's stack (HubStackNavigator),
     // not RootNavigator (where Dashboard lives) — reach it via the same
     // nested-navigate shape used by config/modules.ts's own `route` fields.
-    resolveRoute: () => ({ name: 'Main', params: { screen: 'Life', params: { screen: 'MyCarListings' } } }),
+    resolveRoute: () => ({ name: 'MyCarListings' }),
   },
   {
     id: 'travel',
@@ -226,7 +226,7 @@ export const MINI_APP_MANAGE_REGISTRY: MiniAppManageEntry[] = [
       return { count: arr.length, countLabel: plural(arr.length, 'Event', 'Events'), dates: arr.map((e: any) => e.createdAt), raw: arr };
     },
     // MyEvents also only lives inside HubStackNavigator — same nested-navigate reasoning as CarFind above.
-    resolveRoute: () => ({ name: 'Main', params: { screen: 'Life', params: { screen: 'MyEvents' } } }),
+    resolveRoute: () => ({ name: 'MyEvents' }),
   },
   {
     id: 'finance',

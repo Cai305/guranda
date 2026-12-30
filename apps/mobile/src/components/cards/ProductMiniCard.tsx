@@ -22,24 +22,19 @@ export interface ProductCardData {
 
 // Each mini app has its own detail (or, where no per-product detail screen
 // exists, the closest available store/listing) screen, param name, and which
-// id field on ProductCardData to send as that param. Screens registered on
-// the root navigator (marketplace, property) resolve fine with a bare
-// navigate() from anywhere; the rest live nested inside HubStackNavigator
-// under the "Life" tab, so they need the nested navigate('Life', {screen,
-// params}) form to be reachable from a different tab's stack (e.g. from
-// inside a chat conversation).
+// id field on ProductCardData to send as that param.
 const PRODUCT_VIEW_TARGETS: Record<
   string,
-  { screen: string; param: string; idField: 'id' | 'storeId'; nested: boolean }
+  { screen: string; param: string; idField: 'id' | 'storeId' }
 > = {
-  shopping: { screen: 'ShoppingProduct', param: 'productId', idField: 'id', nested: true },
-  marketplace: { screen: 'MarketplaceDetail', param: 'listingId', idField: 'id', nested: false },
+  shopping: { screen: 'ShoppingProduct', param: 'productId', idField: 'id' },
+  marketplace: { screen: 'MarketplaceDetail', param: 'listingId', idField: 'id' },
   // Eat/Health have no standalone per-product detail screen — the store/
   // pharmacy screen is the finest-grained real view available.
-  eat: { screen: 'EatStore', param: 'storeId', idField: 'storeId', nested: true },
-  health: { screen: 'HealthPharmacyDetail', param: 'pharmacyId', idField: 'storeId', nested: true },
-  travel: { screen: 'TravelStayDetail', param: 'stayId', idField: 'id', nested: true },
-  property: { screen: 'PropertyDetail', param: 'propertyId', idField: 'id', nested: false },
+  eat: { screen: 'EatStore', param: 'storeId', idField: 'storeId' },
+  health: { screen: 'HealthPharmacyDetail', param: 'pharmacyId', idField: 'storeId' },
+  travel: { screen: 'TravelStayDetail', param: 'stayId', idField: 'id' },
+  property: { screen: 'PropertyDetail', param: 'propertyId', idField: 'id' },
 };
 
 interface Props {
@@ -129,11 +124,7 @@ export default function ProductMiniCard({ product, compact = false, onBuyNow, na
     const target = product.sourceApp ? PRODUCT_VIEW_TARGETS[product.sourceApp] : undefined;
     if (!target || !navigation) return;
     const params = { [target.param]: product[target.idField] };
-    if (target.nested) {
-      navigation.navigate('Life', { screen: target.screen, params });
-    } else {
-      navigation.navigate(target.screen, params);
-    }
+    navigation.navigate(target.screen, params);
   };
 
   const handleBuyNow = () => {
@@ -143,7 +134,7 @@ export default function ProductMiniCard({ product, compact = false, onBuyNow, na
       product.storeId,
       product.storeName,
     );
-    navigation?.navigate('Life', { screen: 'ShoppingCart' });
+    navigation?.navigate('ShoppingCart');
   };
 
   if (compact) {

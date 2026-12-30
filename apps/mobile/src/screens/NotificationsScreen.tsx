@@ -109,16 +109,10 @@ export default function NotificationsScreen({ navigation }: any) {
     if (!item.readAt) markRead(item.id);
     const data = (item as { data?: Record<string, string> }).data ?? {};
     if (item.type === 'ludo.invite' && data.code) {
-      navigation.navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code: data.code }, initial: false } });
+      navigation.navigate('LudoLobby', { code: data.code });
     } else if (item.type === 'ride.ask' && data.chatId) {
       // The request is answered from its card in the chat.
-      navigation.navigate('Main', {
-        screen: 'Chat',
-        params: {
-          screen: 'ChatRoom', initial: false,
-          params: { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId },
-        },
-      });
+      navigation.navigate('ChatRoom', { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId });
     } else if (item.type.startsWith('ballot.')) {
       if (data.pollId) openBallot(navigation, 'PollDetail', { pollId: data.pollId });
       else if (data.electionId) openBallot(navigation, 'ElectionDetail', { electionId: data.electionId });
@@ -126,7 +120,7 @@ export default function NotificationsScreen({ navigation }: any) {
     } else if (item.type.startsWith('relationship.') || item.type.startsWith('couples.')) {
       navigation.navigate('CouplesHub');
     } else if (item.type === 'ride.booked') {
-      navigation.navigate('Main', { screen: 'Life', params: { screen: 'Ride', initial: false } });
+      navigation.navigate('Ride');
     }
   };
 

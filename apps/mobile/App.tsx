@@ -32,10 +32,13 @@ const linking = {
   // lifeos:// is Guranda's original deep-link scheme (kept for compatibility); legacy mxit2:// links keep working too
   prefixes: [prefix, 'lifeos://', 'https://lifeos.app', 'mxit2://', 'https://mxit2.app'],
   config: {
+    // A shared link opens its screen on top of the app, so Back leads into it.
+    initialRouteName: 'Main',
     screens: {
       Main: {
         screens: {
           Chat: {
+            initialRouteName: 'ChatList',
             screens: {
               AddContact: 'add/:username'
             }

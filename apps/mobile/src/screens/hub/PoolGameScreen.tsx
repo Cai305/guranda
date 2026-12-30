@@ -473,8 +473,8 @@ export default function PoolGameScreen({ navigation, route }: any) {
             icon: 'ellipse',
             gradient: GRADIENTS.emerald,
             route: isOnline && gameId
-              ? { name: 'Main', params: { screen: 'Life', params: { screen: 'PoolGame', params: { mode: 'online', gameId, wager: 0 } } } }
-              : { name: 'Main', params: { screen: 'Life', params: { screen: 'PoolLobby' } } },
+              ? { name: 'PoolGame', params: { mode: 'online', gameId, wager: 0 } }
+              : { name: 'PoolLobby' },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>8-Ball Pool</Text>

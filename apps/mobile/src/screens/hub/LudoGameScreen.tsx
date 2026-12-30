@@ -198,7 +198,7 @@ export default function LudoGameScreen({ route, navigation }: any) {
   }, [game?.status]);
 
   const emit = (event: string, extra: object = {}) => socket.current?.emit(event, { gameId, ...extra });
-  const toLobby = () => navigation.navigate('LudoLobby');
+  const toLobby = () => navigation.popTo('LudoLobby');
   const leave = () => {
     emit('leave_game');
     setPanel(null);
@@ -211,7 +211,7 @@ export default function LudoGameScreen({ route, navigation }: any) {
     label: 'Ludo',
     icon: 'dice',
     gradient: theme.GRADIENTS.sunset,
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'LudoGame', params: { gameId } } } },
+    route: { name: 'LudoGame', params: { gameId } },
   };
 
   if (!game || !fontsReady) {

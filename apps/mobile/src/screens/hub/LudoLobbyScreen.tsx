@@ -244,7 +244,7 @@ export default function LudoLobbyScreen({ navigation, route }: any) {
     label: 'Ludo',
     icon: 'dice',
     gradient: theme.GRADIENTS.sunset,
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'LudoLobby' } } },
+    route: { name: 'LudoLobby' },
   };
 
   if (!fontsReady) {

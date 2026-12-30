@@ -123,7 +123,7 @@ export default function EntertainmentHomeScreen({ navigation }: any) {
             label: 'Entertainment',
             icon: 'film',
             gradient: GRADIENTS.sunset,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'EntertainmentHome' } } },
+            route: { name: 'EntertainmentHome' },
           }}
         />
         <View style={styles.headerCenter}>

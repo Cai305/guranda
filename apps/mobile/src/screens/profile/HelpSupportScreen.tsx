@@ -332,7 +332,7 @@ export default function HelpSupportScreen({ navigation }: any) {
       </ScrollView>
 
       {/* Legal Document Modal */}
-      <Modal visible={legalModalVisible} animationType="slide" transparent={true}>
+      <Modal visible={legalModalVisible} onRequestClose={() => setLegalModalVisible(false)} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>

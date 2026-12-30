@@ -137,13 +137,7 @@ export default function CouplesHubScreen({ navigation }: any) {
       const res = await fetchApi('/chats/direct', { method: 'POST', body: JSON.stringify({ targetUserId: partner.id }) });
       if (!res.ok) throw new Error('Could not open the chat');
       const chat = await res.json();
-      navigation.navigate('Main', {
-        screen: 'Chat',
-        params: {
-          screen: 'ChatRoom', initial: false,
-          params: { roomId: chat.id, roomName: personName(partner), roomType: 'DIRECT', targetUserId: partner.id },
-        },
-      });
+      navigation.navigate('ChatRoom', { roomId: chat.id, roomName: personName(partner), roomType: 'DIRECT', targetUserId: partner.id });
     });
 
   const openProfile = (p: Person) =>
@@ -428,7 +422,7 @@ export default function CouplesHubScreen({ navigation }: any) {
     {
       key: 'cardgame', title: 'Play a Card Game', desc: 'Five Cards or Cassino, just the two of you',
       icon: 'game-controller' as const, color: '#34D399',
-      onPress: () => navigation.navigate('Main', { screen: 'Life', params: { screen: 'CardsHome' } }),
+      onPress: () => navigation.navigate('CardsHome'),
     },
   ];
 

@@ -88,7 +88,7 @@ export default function VoteReceiptScreen({ route, navigation }: any) {
       </View>
 
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.cta} onPress={() => navigation.replace('ElectionDetail', { electionId })}>
+        <TouchableOpacity style={styles.cta} onPress={() => navigation.popTo('ElectionDetail', { electionId })}>
           <Text style={styles.ctaText}>Continue voting</Text>
         </TouchableOpacity>
       </View>

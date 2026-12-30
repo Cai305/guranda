@@ -21,6 +21,20 @@ export default function PropertyDetailScreen({ navigation, route }: any) {
   const [property, setProperty] = useState<any>(null);
   const [tenantUsername, setTenantUsername] = useState('');
   const [assigning, setAssigning] = useState(false);
+  const messageAgent = async () => {
+    const agent = property?.agent;
+    if (!agent) return;
+    const res = await fetchApi('/chats/direct', { method: 'POST', body: JSON.stringify({ targetUserId: agent.id }) }).catch(() => null);
+    if (!res?.ok) { Alert.alert('Could not open the chat', 'Please try again.'); return; }
+    const chat = await res.json();
+    navigation.navigate('ChatRoom', {
+      roomId: chat.id,
+      roomName: agent.profile?.displayName || agent.username,
+      roomType: 'DIRECT',
+      targetUserId: agent.id,
+    });
+  };
+
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING }) => ({
     root: { flex: 1, backgroundColor: '#07211E' },
     header: {
@@ -124,7 +138,7 @@ export default function PropertyDetailScreen({ navigation, route }: any) {
       const d = await res.json();
       if (!res.ok) throw new Error(d.message || 'Could not assign tenant');
       Alert.alert('Tenant assigned', `@${tenantUsername.trim()} is now your tenant. Manage rent and issues in My Properties.`);
-      navigation.navigate('MyProperties');
+      navigation.popTo('MyProperties');
     } catch (e: any) {
       Alert.alert('Assign failed', e.message);
     } finally {
@@ -205,7 +219,7 @@ export default function PropertyDetailScreen({ navigation, route }: any) {
             {!isAgent && (
               <TouchableOpacity
                 style={styles.chatBtn}
-                onPress={() => navigation.navigate('Main', { screen: 'Chat' })}
+                onPress={messageAgent}
               >
                 <Ionicons name="chatbubble" size={16} color="#FFF" />
               </TouchableOpacity>

@@ -19,7 +19,7 @@ let pending: RideParams | null = null;
 export function openRide(navigation: any, params: RideParams = {}) {
   const at = Date.now();
   pending = { ...params, at };
-  navigation?.navigate('Life', { screen: 'Ride', initial: false, params: { at } });
+  navigation?.navigate('Ride', { at });
 }
 
 /** The link a route points at, if this run of the app made it. */

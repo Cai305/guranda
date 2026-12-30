@@ -133,7 +133,7 @@ export default function CarWashHomeScreen({ navigation }: any) {
 
       <TouchableOpacity
         style={[styles.fab, { bottom: insets.bottom + 76 }]}
-        onPress={() => navigation.navigate('Chat', { mode: 'ai', agentId: 'carwash' })}
+        onPress={() => navigation.navigate('AiChat')}
       >
         <Ionicons name="sparkles" size={24} color="#FFF" />
       </TouchableOpacity>

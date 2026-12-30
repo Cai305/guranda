@@ -143,7 +143,7 @@ export default function ScanToPayCartScreen({ route, navigation }: any) {
         </Text>
         <TouchableOpacity
           style={{ backgroundColor: COLORS.primary, borderRadius: 999, paddingVertical: 14, paddingHorizontal: 28, marginTop: 8 }}
-          onPress={() => navigation.navigate(session.status === 'COMPLETED' ? 'ScanToPayMyReceipts' : 'ScanToPayLobby')}
+          onPress={() => navigation.popTo(session.status === 'COMPLETED' ? 'ScanToPayMyReceipts' : 'ScanToPayLobby')}
         >
           <Text style={{ color: '#FFF', fontSize: 14, fontWeight: '700' }}>
             {session.status === 'COMPLETED' ? 'View Receipts' : 'Back to Scan to Pay'}
@@ -160,7 +160,7 @@ export default function ScanToPayCartScreen({ route, navigation }: any) {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.navigate('ScanToPayScanner', { sessionId })}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={22} color={COLORS.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle} numberOfLines={1}>{session.merchant.name}</Text>
@@ -255,7 +255,7 @@ export default function ScanToPayCartScreen({ route, navigation }: any) {
           </View>
         )}
 
-        <TouchableOpacity style={styles.scanNextBtn} onPress={() => navigation.navigate('ScanToPayScanner', { sessionId })}>
+        <TouchableOpacity style={styles.scanNextBtn} onPress={() => navigation.popTo('ScanToPayScanner', { sessionId })}>
           <Ionicons name="scan-outline" size={16} color={COLORS.primary} />
           <Text style={styles.scanNextText}>Scan Next Item</Text>
         </TouchableOpacity>

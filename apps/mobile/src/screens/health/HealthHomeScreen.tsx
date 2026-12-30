@@ -164,7 +164,7 @@ export default function HealthHomeScreen({ navigation }: any) {
             label: 'Health',
             icon: 'fitness',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'HealthHome' } } },
+            route: { name: 'HealthHome' },
           }}
         />
         <View style={styles.headerCenter}>

@@ -224,10 +224,7 @@ export default function CommunityScreen({ route, navigation }: any) {
       // not at this screen's root-level stack — a bare navigate('ChatRoom')
       // silently fails to resolve since CommunityScreen is registered
       // directly in RootNavigator, a sibling of the tab navigator.
-      navigation.navigate('Main', {
-        screen: 'Chat',
-        params: { screen: 'ChatRoom', params: { roomId: channel.id, roomName: channel.name, roomType: channel.type } },
-      });
+      navigation.navigate('ChatRoom', { roomId: channel.id, roomName: channel.name, roomType: channel.type });
     }
   };
 

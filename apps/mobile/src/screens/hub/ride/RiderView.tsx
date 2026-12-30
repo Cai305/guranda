@@ -20,6 +20,7 @@ import {
   ActionButton, BigButton, CarArt, Coord, EMERGENCY_NUMBER, FALLBACK_CENTER, ListRow, Notice, PersonFace, Place,
   RIDE_CLASS_NAMES, RideClassId, RidePalette, RideSheet, RoundIcon, inMinutes, kmText, money, personName, useRidePalette,
 } from './rideUi';
+import { useHardwareBack } from '../../../navigation/useHardwareBack';
 
 type Step = 'home' | 'search' | 'pin' | 'options';
 type Field = 'pickup' | 'dropoff';
@@ -75,6 +76,12 @@ export default function RiderView({ navigation, link }: { navigation?: any; link
   const view = receipt ? 'receipt'
     : ride ? (ride.status === 'REQUESTED' ? 'matching' : ride.status === 'IN_PROGRESS' ? 'trip' : 'arriving')
     : step;
+  useHardwareBack(panel !== null || view === 'pin' || view === 'options' || view === 'search', () => {
+    if (panel !== null) setPanel(null);
+    else if (view === 'pin') setStep(pinFor === 'confirm' ? 'options' : 'search');
+    else if (view === 'options') setStep('home');
+    else setStep(dropoff && pickup && !saving ? 'options' : 'home');
+  });
 
   const from: Coord | null = ride ? { lat: ride.pickupLat, lng: ride.pickupLng } : pickup;
   const to: Coord | null = ride ? { lat: ride.dropoffLat, lng: ride.dropoffLng } : dropoff;
@@ -261,10 +268,7 @@ export default function RiderView({ navigation, link }: { navigation?: any; link
     if (!navigation) return;
     const { ok, data } = await postJson('/chats/direct', { targetUserId: id });
     if (!ok) { setNotice('Could not open the chat.'); return; }
-    navigation.navigate('Chat', {
-      screen: 'ChatRoom',
-      params: { roomId: data.id, roomName: name, roomType: 'DIRECT', targetUserId: id },
-    });
+    navigation.navigate('ChatRoom', { roomId: data.id, roomName: name, roomType: 'DIRECT', targetUserId: id });
   };
 
   const request = async (start: Place) => {

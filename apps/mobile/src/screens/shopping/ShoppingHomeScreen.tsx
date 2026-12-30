@@ -132,7 +132,7 @@ export default function ShoppingHomeScreen({ navigation }: any) {
             label: 'Shopping',
             icon: 'cart',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ShoppingHome' } } },
+            route: { name: 'ShoppingHome' },
           }}
         />
         <View style={styles.headerCenter}>

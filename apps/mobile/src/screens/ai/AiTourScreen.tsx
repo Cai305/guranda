@@ -54,7 +54,7 @@ const STOPS: TourStop[] = [
     // form. A bare navigate('MurabarabaLobby') from here silently no-ops
     // (React Navigation logs "was not handled by any navigator" and stays
     // put), which is what left users stuck on this stop with a dead CTA.
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'MurabarabaLobby' } } },
+    route: { name: 'MurabarabaLobby' },
   },
   {
     icon: 'sparkles',

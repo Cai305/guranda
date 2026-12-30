@@ -234,7 +234,7 @@ export function ElectionChatCard({ title, groupName, electionId, navigation, wid
       <Text style={[s.question, { color: COLORS.text }]}>{title}</Text>
       {groupName ? <Text style={[s.meta, { color: COLORS.textMuted }]}>{groupName}</Text> : null}
       <Pressable
-        onPress={() => openBallot(navigation, 'ElectionDetail', { electionId, fromChat: true })}
+        onPress={() => openBallot(navigation, 'ElectionDetail', { electionId })}
         accessibilityRole="button"
         style={[s.button, { backgroundColor: COLORS.primary }]}
       >

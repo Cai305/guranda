@@ -118,7 +118,7 @@ export default function ShoppingCartScreen({ navigation }: any) {
         <View style={styles.empty}>
           <Ionicons name="bag-outline" size={64} color={COLORS.textMuted} />
           <Text style={styles.emptyTitle}>Your cart is empty</Text>
-          <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.navigate('ShoppingHome')}>
+          <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.popTo('ShoppingHome')}>
             <Text style={styles.browseBtnText}>Browse stores</Text>
           </TouchableOpacity>
         </View>

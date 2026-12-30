@@ -84,7 +84,7 @@ export default function RideScreen({ navigation, route }: any) {
             label: 'Ride',
             icon: 'car',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Ride' } } },
+            route: { name: 'Ride' },
           }}
         />
         </View>

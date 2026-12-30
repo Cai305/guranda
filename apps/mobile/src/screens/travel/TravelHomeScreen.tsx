@@ -151,7 +151,7 @@ export default function TravelHomeScreen({ navigation }: any) {
             label: 'Travel',
             icon: 'airplane',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'TravelHome' } } },
+            route: { name: 'TravelHome' },
           }}
         />
         <View style={styles.headerCenter}>

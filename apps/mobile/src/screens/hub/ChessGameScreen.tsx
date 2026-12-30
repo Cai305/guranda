@@ -304,7 +304,7 @@ export default function ChessGameScreen({ route, navigation }: any) {
   const offerDraw = () => { setSheet(null); emit('offer_draw'); };
   const iOfferedDraw = game.drawOfferBy === myId;
   const oppOfferedDraw = !!game.drawOfferBy && game.drawOfferBy !== myId && isPlayer;
-  const newOpponent = () => navigation.replace('ChessLobby', {
+  const newOpponent = () => navigation.popTo('ChessLobby', {
     autoStart: { timeControl: game.timeControl, increment: game.increment, rated: game.rated },
   });
   const requestRematch = () => { emit('request_rematch'); setRematchAskedBy(myId ?? null); setRematchDeclined(false); };
@@ -336,7 +336,7 @@ export default function ChessGameScreen({ route, navigation }: any) {
             label: 'Chess',
             icon: 'grid',
             gradient: ['#81B64C', '#5D8C37'] as any,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ChessGame', params: { gameId } } } },
+            route: { name: 'ChessGame', params: { gameId } },
           }}
         />
         <View style={{ alignItems: 'center' }}>

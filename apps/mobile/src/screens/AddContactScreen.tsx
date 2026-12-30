@@ -447,7 +447,7 @@ export default function AddContactScreen({ route, navigation }: any) {
       )}
 
       {/* MY QR CODE MODAL */}
-      <Modal visible={showQR} animationType="slide" transparent={true}>
+      <Modal visible={showQR} onRequestClose={() => setShowQR(false)} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Scan to Add Me</Text>
@@ -469,7 +469,7 @@ export default function AddContactScreen({ route, navigation }: any) {
       </Modal>
 
       {/* SCAN QR CODE MODAL */}
-      <Modal visible={showScanner} animationType="slide" transparent={false}>
+      <Modal visible={showScanner} onRequestClose={() => setShowScanner(false)} animationType="slide" transparent={false}>
         <SafeAreaView style={styles.scannerContainer}>
           <View style={styles.scannerHeader}>
             <TouchableOpacity onPress={() => setShowScanner(false)} style={styles.backButton}>

@@ -472,7 +472,7 @@ export default function ChessBotGameScreen({ route, navigation }: any) {
   const rematch = () => navigation.replace('ChessBotGame', {
     botId: bot.id, color: playerColor === 'w' ? 'b' : 'w', base: cfg.base, inc: cfg.inc, takebacks: cfg.takebacks, hints: hintsEnabled.current,
   });
-  const newBot = () => navigation.replace('ChessBots');
+  const newBot = () => navigation.popTo('ChessBots');
 
   const openAnalysis = () => {
     setSheet(null);
@@ -505,7 +505,7 @@ export default function ChessBotGameScreen({ route, navigation }: any) {
           navigation={navigation}
           session={{
             id: 'chess-bot', label: `Chess · ${bot.name}`, icon: 'grid', gradient: ['#81B64C', '#5D8C37'] as any,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ChessBotGame', params: { resume: true } } } },
+            route: { name: 'ChessBotGame', params: { resume: true } },
           }}
         />
         <View style={{ alignItems: 'center' }}>

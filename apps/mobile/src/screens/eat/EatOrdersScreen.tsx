@@ -149,7 +149,7 @@ export default function EatOrdersScreen({ navigation }: any) {
             <View style={styles.empty}>
               <Ionicons name="receipt-outline" size={64} color={COLORS.textMuted} />
               <Text style={styles.emptyTitle}>No orders yet</Text>
-              <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.navigate('EatHome')}>
+              <TouchableOpacity style={styles.browseBtn} onPress={() => navigation.popTo('EatHome')}>
                 <Text style={styles.browseBtnText}>Browse restaurants</Text>
               </TouchableOpacity>
             </View>

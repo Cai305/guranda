@@ -143,7 +143,7 @@ export default function MurabarabaLobbyScreen({ navigation }: any) {
               label: 'Murabaraba',
               icon: 'apps',
               gradient: GRADIENTS.sunset,
-              route: { name: 'Main', params: { screen: 'Life', params: { screen: 'MurabarabaLobby' } } },
+              route: { name: 'MurabarabaLobby' },
             }}
           />
           <Text style={TYPOGRAPHY.h2}>Murabaraba</Text>

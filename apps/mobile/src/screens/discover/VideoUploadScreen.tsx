@@ -227,7 +227,7 @@ export default function VideoUploadScreen({ navigation }: any) {
         }
       }
 
-      navigation.navigate('Discovery');
+      navigation.popTo('Discovery');
     } catch (e: any) {
       // Stay on this screen on failure — the video (title, description,
       // category, tags) and the picked file are still right there so the

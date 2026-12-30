@@ -9,6 +9,7 @@ import EmptyState from '../components/EmptyState';
 import ChatPinGate from '../components/chat/ChatPinGate';
 import { ChatPrivacyMode, fetchProtectedChats, lockNow, unprotectChat, useChatPrivacy } from '../utils/chatLock';
 import { notify } from '../utils/notify';
+import { useHardwareBack } from '../navigation/useHardwareBack';
 
 // Locked and hidden chats, behind the chat PIN. Leaving the screen locks again.
 export default function PrivateChatsScreen({ navigation, route }: any) {
@@ -18,6 +19,7 @@ export default function PrivateChatsScreen({ navigation, route }: any) {
   const [tab, setTab] = useState<ChatPrivacyMode>(route.params?.tab === 'HIDDEN' ? 'HIDDEN' : 'LOCKED');
   const [chats, setChats] = useState<{ locked: any[]; hidden: any[] } | null>(null);
   const [changingPin, setChangingPin] = useState(false);
+  useHardwareBack(changingPin, () => setChangingPin(false));
 
   const styles = useThemedStyles(({ COLORS, SPACING, RADIUS, TYPOGRAPHY }) => ({
     container: { flex: 1, backgroundColor: COLORS.background },

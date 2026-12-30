@@ -89,10 +89,7 @@ export default function EventConnections({ event, navigation }: { event: any; na
       const res = await fetchApi('/chats/direct', { method: 'POST', body: JSON.stringify({ targetUserId: host.id }) });
       const chat = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(chat.message || 'Please try again.');
-      navigation.navigate('Chat', {
-        screen: 'ChatRoom',
-        params: { roomId: chat.id, roomName: host.username, roomType: 'DIRECT', targetUserId: host.id },
-      });
+      navigation.navigate('ChatRoom', { roomId: chat.id, roomName: host.username, roomType: 'DIRECT', targetUserId: host.id });
     });
 
   const action = (key: Busy | 'poster', icon: keyof typeof Ionicons.glyphMap, label: string, color: string, onPress: () => void) => (

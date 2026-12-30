@@ -37,11 +37,9 @@ function platformWidgets(widget: ToolWidget): PlatformWidgetData[] {
   return data.filter((item): item is PlatformWidgetData => !!item && typeof item.title === 'string' && typeof item.type === 'string');
 }
 
-// Navigates to a screen that lives inside the "Life" tab's nested stack
-// (HubStackNavigator) — shopping/travel/carfind/eat detail screens all live
-// there, one level deeper than AiChatScreen itself.
+// Opens a mini app's shopping/travel/carfind/eat detail screen.
 function navigateToLife(navigation: any, screen: string, params: any) {
-  navigation.navigate('Main', { screen: 'Life', params: { screen, params } });
+  navigation.navigate(screen, params);
 }
 
 function money(n: number | undefined | null): string {

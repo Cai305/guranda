@@ -176,7 +176,7 @@ export default function WordleDuelScreen({ navigation, route }: any) {
             label: 'Wordle Duel',
             icon: 'text',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'WordleDuel', params: { gameId, wager } } } },
+            route: { name: 'WordleDuel', params: { gameId, wager } },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Wordle Duel</Text>

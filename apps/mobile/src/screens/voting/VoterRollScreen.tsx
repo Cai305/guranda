@@ -126,7 +126,7 @@ export default function VoterRollScreen({ route, navigation }: any) {
       <View style={styles.footer}>
         <TouchableOpacity
           style={styles.cta}
-          onPress={() => election.myCheckedIn ? navigation.navigate('ElectionDetail', { electionId }) : navigation.navigate('BiometricCheckIn', { electionId })}
+          onPress={() => election.myCheckedIn ? navigation.popTo('ElectionDetail', { electionId }) : navigation.navigate('BiometricCheckIn', { electionId })}
         >
           <Text style={styles.ctaText}>{election.myCheckedIn ? 'Continue to ballots' : 'Continue to biometric check-in'}</Text>
         </TouchableOpacity>

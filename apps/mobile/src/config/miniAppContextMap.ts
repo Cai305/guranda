@@ -2,10 +2,10 @@ import { MINI_APP_IDS, getModule } from './modules';
 
 // Derives {routeName: moduleId} straight from the existing module registry
 // instead of a hand-maintained duplicate list — adding a new mini-app to
-// modules.ts automatically gets contextual news coverage here too. Walks
-// each module's route.params chain (e.g. {name:'Main', params:{screen:'Life',
-// params:{screen:'TravelHome'}}}) down to the innermost `screen` name, since
-// that's the actual registered route name a navigation state listener sees.
+// modules.ts automatically gets contextual news coverage here too. A route
+// that goes through the tabs ({name:'Main', params:{screen:'Chat'}}) is
+// followed down to the innermost `screen` name, since that's the registered
+// route name a navigation state listener sees.
 function innermostRouteName(route: { name: string; params?: any }): string {
   let current = route;
   while (current.params && typeof current.params === 'object' && typeof current.params.screen === 'string') {

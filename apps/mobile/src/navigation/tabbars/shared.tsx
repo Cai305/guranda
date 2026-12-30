@@ -14,8 +14,6 @@ import { SPRING, useReducedMotion } from '../../theme/motion';
 // so route filtering, icon choice, and the AI trigger gesture stay
 // consistent no matter which visual treatment is picked.
 
-export const HIDDEN_ROUTES = ['Life'];
-
 export const ROUTE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   Home: 'planet-outline',
   Chat: 'chatbubbles-outline',
@@ -31,7 +29,7 @@ export const ROUTE_LABELS: Record<string, string> = {
 };
 
 export function visibleRoutes(state: BottomTabBarProps['state']) {
-  return state.routes.filter(r => !HIDDEN_ROUTES.includes(r.name));
+  return state.routes;
 }
 
 interface RouteIconProps {

@@ -162,7 +162,7 @@ export default function CompanionCard({
   const pct = `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` as `${number}%`;
 
   const renameModal = (
-    <Modal visible={modalVisible} animationType="slide" transparent>
+    <Modal visible={modalVisible} onRequestClose={() => setModalVisible(false)} animationType="slide" transparent>
       <View style={styles.modalOverlay}>
         <View style={styles.modalContent}>
           <Text style={styles.modalTitle}>Name your companion</Text>

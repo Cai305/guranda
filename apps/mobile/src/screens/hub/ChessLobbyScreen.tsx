@@ -172,7 +172,7 @@ export default function ChessLobbyScreen({ navigation, route }: any) {
           navigation={navigation}
           session={{
             id: 'chess', label: 'Chess', icon: 'grid', gradient: ['#81B64C', '#5D8C37'] as any,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ChessLobby' } } },
+            route: { name: 'ChessLobby' },
           }}
         />
         <Text style={{ color: CC.text, fontWeight: '900', fontSize: 18 }}>Play Chess</Text>

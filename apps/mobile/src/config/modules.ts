@@ -79,7 +79,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Play, compete, earn',
     description: 'The Guranda Arcade — multiplayer games, tournaments, seasons, leaderboards and rewards, all connected to your one identity.',
     features: ['Multiplayer Chess', 'Trivia Arcade', 'Tournaments', 'Leaderboards', 'Seasons & Rewards'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Games' } } },
+    route: { name: 'Games' },
   },
   {
     id: 'poster',
@@ -101,7 +101,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Earn inside your digital life',
     description: 'Find jobs, freelance for clients, build businesses and hire talent — all powered by your Guranda identity and reputation.',
     features: ['Jobs', 'Freelancing', 'Businesses', 'Hiring'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'WorkHome' } } },
+    route: { name: 'WorkHome' },
   },
   {
     id: 'marketplace',
@@ -134,7 +134,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Move through the real world',
     description: 'Book rides, drive and earn, track trips live and save your favourite places — paid seamlessly from your Guranda wallet.',
     features: ['Book rides', 'Driver mode', 'Live tracking', 'Ride history', 'Saved places'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Ride' } } },
+    route: { name: 'Ride' },
   },
   {
     id: 'eat',
@@ -145,7 +145,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Food, delivered to your life',
     description: 'Order from restaurants, get groceries delivered or pick up on the go — with live tracking from kitchen to door.',
     features: ['Restaurants', 'Delivery', 'Pickup', 'Grocery', 'Live tracking'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'EatHome' } } },
+    route: { name: 'EatHome' },
   },
   {
     id: 'property',
@@ -167,7 +167,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Every vote in one place',
     description: 'Everything you can vote on in Guranda: polls in your chats and with friends, stokvel money requests, live polls, challenge ratings, and formal elections for HOAs, boards, unions and student bodies with biometric check-in and XRPL receipts.',
     features: ['Polls', 'Chat voting', 'Elections', 'Stokvel votes', 'Results'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'VotingHome' } } },
+    route: { name: 'VotingHome' },
   },
   {
     id: 'finance',
@@ -178,7 +178,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'One connected economy',
     description: 'Stokvels with real XRPL multisig wallets — group savings, business funding, and more, governed by the members who own them.',
     features: ['Stokvels', 'Multisig wallets', 'Member voting', 'Committee sign-off', 'Real XRPL payments'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'FinanceHome' } } },
+    route: { name: 'FinanceHome' },
   },
   {
     id: 'scan-to-pay',
@@ -189,7 +189,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Walk in, scan, walk out',
     description: 'Shop at any Guranda-verified store — scan products as you go, track your budget live, pay straight from your wallet, and get a digital receipt.',
     features: ['Store discovery', 'Barcode scanning', 'Live budget tracking', 'Grocery list matching', 'Guranda wallet checkout', 'Digital receipts'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ScanToPayLobby' } } },
+    route: { name: 'ScanToPayLobby' },
   },
   {
     id: 'shopping',
@@ -200,7 +200,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Retail, reimagined',
     description: 'Shop your favourite brands and stores inside Guranda, with one checkout, one wallet and rewards on everything.',
     features: ['Brand stores', 'One-tap checkout', 'Order tracking', 'Rewards on purchases'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'ShoppingHome' } } },
+    route: { name: 'ShoppingHome' },
   },
   {
     id: 'learning',
@@ -211,7 +211,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Level up in real life',
     description: 'Courses, skills and certifications that plug straight into your digital identity — learn, get certified, get hired.',
     features: ['Courses', 'Skills & certifications', 'Tutors', 'Study communities'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'LearningHome' } } },
+    route: { name: 'LearningHome' },
   },
   {
     id: 'health',
@@ -222,7 +222,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Your wellbeing, connected',
     description: 'Fitness, wellness and healthcare — track your health, book appointments and stay covered, all in one place.',
     features: ['Fitness tracking', 'Doctor bookings', 'Pharmacy', 'Wellness'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'HealthHome' } } },
+    route: { name: 'HealthHome' },
   },
   {
     id: 'travel',
@@ -233,7 +233,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'The world, one tap away',
     description: 'Plan and book entire trips — flights, hotels, holidays and car hire — with your Guranda identity and wallet.',
     features: ['Flights', 'Hotels', 'Holidays', 'Car hire'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'TravelHome' } } },
+    route: { name: 'TravelHome' },
   },
   {
     id: 'hair',
@@ -255,7 +255,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Book live events near you',
     description: 'Discover concerts, festivals, comedy shows, sports and more. Buy tickets with your Guranda wallet, manage your own events, and check in guests on the door.',
     features: ['Browse & filter events', 'Book tickets with Rand', 'Create & manage events', 'Invite team members', 'QR ticket check-in'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'EventsHome' } } },
+    route: { name: 'EventsHome' },
   },
   {
     id: 'entertainment',
@@ -266,7 +266,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Culture on demand',
     description: 'Movies, music, live events and streaming — discover, book and watch without ever leaving your digital life.',
     features: ['Movies', 'Music', 'Live events', 'Streaming'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'EntertainmentHome' } } },
+    route: { name: 'EntertainmentHome' },
   },
   {
     id: 'carfind',
@@ -277,7 +277,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Find your next car',
     description: 'Browse real car listings by make, model, price, mileage and more — or list your own car for sale and hear from real buyers.',
     features: ['Search & filter listings', 'Detailed specs & photos', 'List your car for sale', 'Buyer enquiries'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'CarFindHome' } } },
+    route: { name: 'CarFindHome' },
   },
   {
     id: 'carwash',
@@ -288,7 +288,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'Book a wash instantly',
     description: 'Find local carwashes, view their prices and services, and book a wash instantly. Carwash owners can also list their services.',
     features: ['Book a wash', 'Find local carwashes', 'List a carwash', 'Manage services'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'CarWashHome' } } },
+    route: { name: 'CarWashHome' },
   },
   {
     id: 'miniapps',
@@ -299,7 +299,7 @@ export const MODULES: LifeModule[] = [
     tagline: 'An ecosystem of apps',
     description: 'Install mini apps and games built by the Guranda developer community.',
     features: ['App store', 'Mini games', 'Developer publishing'],
-    route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Hub' } } },
+    route: { name: 'Hub' },
   },
 ];
 

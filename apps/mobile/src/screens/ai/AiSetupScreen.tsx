@@ -8,6 +8,7 @@ import Svg, { Path, Circle } from 'react-native-svg';
 import { useFonts } from 'expo-font';
 import { BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold } from '@expo-google-fonts/bricolage-grotesque';
 import { Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold } from '@expo-google-fonts/figtree';
+import { useHardwareBack } from '../../navigation/useHardwareBack';
 
 // "Meet your AI": four steps on one screen. A companion character sits above
 // a bottom sheet and changes shape (voice) and face (personality) as you
@@ -189,6 +190,7 @@ export default function AiSetupScreen({ navigation }: any) {
   const enterStyle = { opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
 
   const at = STEPS.indexOf(step);
+  useHardwareBack(at > 0, () => setStep(STEPS[at - 1]));
   const clean = name.trim();
   const canContinue = clean.length >= 2;
   const v = VOICES.find((x) => x.key === voice) ?? VOICES[0];

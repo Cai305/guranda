@@ -53,7 +53,7 @@ export default function PlatformPublicScreen({ navigation, route }: any) {
         </View>
 
         {p.isOwner ? (
-          <BigButton label="Open my platform" tint={accent.hex} ink={accent.ink} onPress={() => navigation.replace('PlatformHome')} />
+          <BigButton label="Open my platform" tint={accent.hex} ink={accent.ink} onPress={() => navigation.popTo('PlatformHome')} />
         ) : (
           <BigButton label={p.following ? 'Following' : 'Follow'} tint={accent.hex} ink={accent.ink} ghost={p.following} icon={p.following ? 'checkmark' : 'add'} busy={busy} onPress={doFollow} />
         )}

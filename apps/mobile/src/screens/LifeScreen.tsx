@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../context/ThemeContext';
@@ -32,7 +33,7 @@ export default function LifeScreen({ navigation }: any) {
       status: 'live',
       description: '',
       features: [],
-      route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Hub', params: { mode: 'installed-miniapps' } } } }
+      route: { name: 'Hub', params: { mode: 'installed-miniapps' } }
     },
     {
       id: 'games_installed',
@@ -43,7 +44,7 @@ export default function LifeScreen({ navigation }: any) {
       status: 'live',
       description: '',
       features: [],
-      route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Games', params: { mode: 'installed-games' } } } }
+      route: { name: 'Games', params: { mode: 'installed-games' } }
     },
     {
       id: 'live_module',
@@ -76,7 +77,7 @@ export default function LifeScreen({ navigation }: any) {
       status: 'live',
       description: '',
       features: [],
-      route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Hub', params: { mode: 'store' } } } }
+      route: { name: 'Hub', params: { mode: 'store' } }
     },
     // TEMP for testing: the 21:00 "secret unlock" gate is disabled — shown
     // any time once linked to a partner. Re-add `&& isAfter9pm` below to
@@ -222,6 +223,11 @@ export default function LifeScreen({ navigation }: any) {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
         <View style={styles.header}>
+          {navigation.canGoBack() && (
+            <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={10} accessibilityLabel="Back" style={{ width: 40, paddingBottom: 8 }}>
+              <Ionicons name="arrow-back" size={24} color={theme.COLORS.text} />
+            </TouchableOpacity>
+          )}
           <Text style={styles.title}>Your Life</Text>
           <Text style={styles.subtitle}>{BRAND.tagline}</Text>
         </View>

@@ -211,7 +211,7 @@ export default function WalletDashboardScreen({ navigation }: any) {
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.heroBtn}
-              onPress={() => navigation.navigate('Main', { screen: 'Life', params: { screen: 'ScanToPayLobby' } })}
+              onPress={() => navigation.navigate('ScanToPayLobby')}
             >
               <Ionicons name="qr-code-outline" size={14} color="#FFF" />
               <Text style={styles.heroBtnText}>Scan</Text>

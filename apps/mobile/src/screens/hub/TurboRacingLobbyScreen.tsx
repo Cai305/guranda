@@ -202,7 +202,7 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
               label: 'Turbo Racing',
               icon: 'speedometer',
               gradient: GRADIENTS.crimson,
-              route: { name: 'Main', params: { screen: 'Life', params: { screen: 'TurboRacingLobby' } } },
+              route: { name: 'TurboRacingLobby' },
             }}
           />
           <Text style={TYPOGRAPHY.h2}>Turbo Racing</Text>

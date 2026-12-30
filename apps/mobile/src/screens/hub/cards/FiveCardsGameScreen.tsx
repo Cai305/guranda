@@ -308,7 +308,7 @@ export default function FiveCardsGameScreen({ route, navigation }: any) {
               : 'Tap a card to discard'}
       </Text>
 
-      <Modal visible={finished} transparent animationType="fade">
+      <Modal visible={finished} onRequestClose={() => navigation.goBack()} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Ionicons name={iWon ? 'trophy' : 'sad'} size={48} color={iWon ? COLORS.gold : COLORS.textMuted} />

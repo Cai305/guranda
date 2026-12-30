@@ -14,8 +14,7 @@ import DockTabBar from './tabbars/DockTabBar';
 export default function CustomTabBar(props: BottomTabBarProps) {
   const { styleId, isReady } = useTabBarStyle();
 
-  // Screens set options.tabBarStyle={{display:'none'}} (directly, e.g. the
-  // "Life" tab which hosts every mini-app/game, or via
+  // Screens set options.tabBarStyle={{display:'none'}} (through
   // navigation.getParent()?.setOptions(...) from a nested screen, e.g. an
   // individual chat conversation) to reclaim the bar's screen space. None of
   // the 5 tab bar styles below read `options` for this themselves, so it's

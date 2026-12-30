@@ -54,7 +54,7 @@ export default function BiometricCheckInScreen({ route, navigation }: any) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.message || 'Check-in failed');
       }
-      navigation.replace('ElectionDetail', { electionId });
+      navigation.popTo('ElectionDetail', { electionId });
     } catch (e: any) {
       setPhase('error');
       setError(e.message || 'Something went wrong');

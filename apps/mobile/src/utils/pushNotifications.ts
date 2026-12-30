@@ -63,17 +63,11 @@ export function registerNotificationResponseHandler(): void {
     if (data?.type === 'mcp_pending_action') {
       navigate('McpApprovals', { pendingActionId: data.pendingActionId });
     } else if (data?.type === 'ludo.invite') {
-      navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code: data.code }, initial: false } });
+      navigate('LudoLobby', { code: data.code });
     } else if (data?.type === 'ride.ask' && data.chatId) {
-      navigate('Main', {
-        screen: 'Chat',
-        params: {
-          screen: 'ChatRoom', initial: false,
-          params: { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId },
-        },
-      });
+      navigate('ChatRoom', { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId });
     } else if (data?.type === 'ride.booked') {
-      navigate('Main', { screen: 'Life', params: { screen: 'Ride', initial: false } });
+      navigate('Ride');
     }
   });
 }

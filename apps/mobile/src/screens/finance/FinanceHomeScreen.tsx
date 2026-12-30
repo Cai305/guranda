@@ -100,7 +100,7 @@ export default function FinanceHomeScreen({ navigation }: any) {
             label: 'Finance',
             icon: 'wallet',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'FinanceHome' } } },
+            route: { name: 'FinanceHome' },
           }}
         />
         <View style={styles.headerCenter}>

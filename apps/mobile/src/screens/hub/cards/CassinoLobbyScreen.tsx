@@ -118,7 +118,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
             label: 'Cassino',
             icon: 'grid',
             gradient: GRADIENTS.golden,
-            route: { name: 'Main', params: { screen: 'Life', params: { screen: 'CassinoLobby' } } },
+            route: { name: 'CassinoLobby' },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Cassino</Text>
@@ -181,7 +181,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.tertiaryBtn} onPress={() => navigation.navigate('CardsHome')}>
+        <TouchableOpacity style={styles.tertiaryBtn} onPress={() => navigation.popTo('CardsHome')}>
           <Ionicons name="people" size={16} color={COLORS.textMuted} />
           <Text style={styles.tertiaryBtnText}>2v2 partners, free-for-all & rooms</Text>
         </TouchableOpacity>

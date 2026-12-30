@@ -77,7 +77,7 @@ function FollowingFeed({ navigation, topInset }: { navigation: any; topInset: nu
           <Ionicons name="people-outline" size={48} color="rgba(255,255,255,0.7)" />
           <Text style={styles.emptyTitle}>Nothing from people you follow yet</Text>
           <Text style={styles.emptyText}>Tap the + on someone's picture in For You, and their posts show up here.</Text>
-          <TouchableOpacity style={styles.emptyBtn} onPress={() => navigation.navigate('Chat', { screen: 'AddContact' })}>
+          <TouchableOpacity style={styles.emptyBtn} onPress={() => navigation.navigate('AddContact')}>
             <Text style={styles.emptyBtnText}>Find people</Text>
           </TouchableOpacity>
         </>

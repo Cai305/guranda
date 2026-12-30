@@ -249,7 +249,7 @@ export default function ArcadeScreen({ navigation }: any) {
               label: 'Arcade',
               icon: 'game-controller',
               gradient: GRADIENTS.sunset,
-              route: { name: 'Main', params: { screen: 'Life', params: { screen: 'Arcade' } } },
+              route: { name: 'Arcade' },
             }}
           />
           <Text style={TYPOGRAPHY.h3}>Guranda Arcade</Text>
