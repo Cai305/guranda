@@ -1,1120 +1,701 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, ActivityIndicator, ScrollView, Platform } from 'react-native';
-import { useTheme } from '../../../context/ThemeContext';
-import { useThemedStyles } from '../../../theme/useThemedStyles';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, useWindowDimensions,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchApi } from '../../../utils/api';
-import { formatCurrency } from '../../../utils/format';
-import { rideSocket } from '../../../services/RideSocketService';
-import { searchAddress, GeocodeSuggestion } from '../../../utils/geocoding';
-import { fetchRoute, haversineKm, RoutePoint } from '../../../utils/routing';
-import PulsingRadar from '../../../components/PulsingRadar';
-import * as Location from 'expo-location';
-import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
+import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RIDE_MAP_STYLE, NATIVE_MAPS_AVAILABLE } from '../../../theme/mapStyle';
+import { rideSocket } from '../../../services/RideSocketService';
+import type { GeocodeSuggestion } from '../../../utils/geocoding';
+import { searchPlaces, reversePlace } from './mapbox';
+import { haversineKm } from '../../../utils/routing';
+import RideMap, { MapCar } from './RideMap';
+import RideReceipt from './RideReceipt';
+import { getJson, postJson, useRiderTrip } from './useRiderTrip';
+import { useRideLocation } from './useRideLocation';
+import { useRoadRoute } from './useRoadRoute';
+import {
+  ActionButton, BigButton, CarArt, Coord, EMERGENCY_NUMBER, FALLBACK_CENTER, ListRow, Notice, PersonFace, Place,
+  RIDE_CLASS_NAMES, RideClassId, RidePalette, RideSheet, RoundIcon, inMinutes, kmText, money, personName, useRidePalette,
+} from './rideUi';
 
-// react-native-maps doesn't work on web — use a conditional import. Also
-// skipped entirely when NATIVE_MAPS_AVAILABLE is false (see mapStyle.ts):
-// mounting a native MapView without a configured Google Maps API key is a
-// fatal native crash, so this avoids even loading the native module until
-// a key is in place.
-let MapView: any = null;
-let Marker: any = null;
-let Polyline: any = null;
-if (Platform.OS !== 'web' && NATIVE_MAPS_AVAILABLE) {
-  const Maps = require('react-native-maps');
-  MapView = Maps.default;
-  Marker = Maps.Marker;
-  Polyline = Maps.Polyline;
-}
-
-// Leaflet map for web — uses Metro's platform-specific resolution (.web.tsx)
-let LeafletMap: any = null;
-if (Platform.OS === 'web') {
-  LeafletMap = require('../../../components/LeafletMap').default;
-}
-
-// Mock Johannesburg coordinates — fallback if the device won't share a real location
-const INITIAL_REGION = {
-  latitude: -26.2041,
-  longitude: 28.0473,
-  latitudeDelta: 0.05,
-  longitudeDelta: 0.05,
-};
-
-// SEARCH is a UI-only step (never comes back from the server) — it sits
-// between IDLE and SELECTING while the rider is picking pickup/dropoff.
-type RideState = 'IDLE' | 'SEARCH' | 'SELECTING' | 'REQUESTING' | 'WAITING' | 'ACCEPTED' | 'IN_PROGRESS';
-const VALID_SERVER_STATES: RideState[] = ['REQUESTING', 'WAITING', 'ACCEPTED', 'IN_PROGRESS'];
-
-type NearbyDriver = { userId: string; lat: number; lng: number; vehicleModel?: string | null; rating?: number; isOnline?: boolean };
-type FareEstimate = { distanceKm: number; fare: number; etaMinutes: number };
+type Step = 'home' | 'search' | 'pin' | 'options';
+type Field = 'pickup' | 'dropoff';
+type PinFor = 'confirm' | 'pickup' | 'dropoff' | 'home' | 'work';
+const CANCEL_REASONS = ['Waiting too long', 'Wrong pickup spot', 'Changed my plans', 'Booked by mistake'];
+const REQUEST_TTL_MS = 3 * 60_000;
 
 export default function RiderView({ navigation }: { navigation?: any }) {
-  const { theme } = useTheme();
-  const { COLORS, TYPOGRAPHY } = theme;
-  const styles = useThemedStyles(({ COLORS, RADIUS, SHADOW, SPACING }) => ({
-    container: { flex: 1, backgroundColor: COLORS.background },
-    mapFallback: {
-      ...StyleSheet.absoluteFill,
-      backgroundColor: '#1a2332',
-    },
-    mapGrid: {
-      ...StyleSheet.absoluteFill,
-      opacity: 0.15,
-      backgroundImage: Platform.OS === 'web' ? 'linear-gradient(rgba(139,92,246,0.2) 1px, transparent 1px), linear-gradient(90deg, rgba(139,92,246,0.2) 1px, transparent 1px)' : undefined,
-      backgroundSize: Platform.OS === 'web' ? '50px 50px' : undefined,
-    } as any,
-    mapOverlay: {
-      ...StyleSheet.absoluteFill,
-      backgroundColor: 'rgba(7, 7, 12, 0.5)',
-    },
-    radarWrap: {
-      position: 'absolute',
-      top: '28%',
-      left: 0,
-      right: 0,
-      alignItems: 'center',
-    },
-
-    // ── IDLE compact pill ────────────────────────────────────────────────────
-    // Not absolutely positioned — its parent (bottomSheetContainer) already is,
-    // offset above the persistent tab bar, so this just fills that naturally.
-    idleBarWrap: {
-      padding: SPACING.lg,
-      paddingBottom: SPACING.xl,
-    },
-    whereToPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: COLORS.surfaceElevated,
-      borderRadius: RADIUS.pill,
-      paddingVertical: 16,
-      paddingHorizontal: 18,
-      ...SHADOW.glow,
-    },
-    whereToIconWrap: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
-      backgroundColor: COLORS.surface,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: 12,
-    },
-    whereToText: {
-      color: COLORS.text,
-      fontSize: 16,
-      fontWeight: '600',
-    },
-
-    // ── SEARCH full-screen sheet ─────────────────────────────────────────────
-    searchSheetContainer: {
-      ...StyleSheet.absoluteFill,
-    },
-    searchSheet: {
-      flex: 1,
-      backgroundColor: COLORS.background,
-      padding: SPACING.lg,
-      paddingTop: SPACING.xxl,
-    },
-    searchHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: 24,
-    },
-    iconBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: COLORS.surface,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    inputWrapper: {
-      flexDirection: 'row',
-    },
-    dotLine: {
-      width: 20,
-      alignItems: 'center',
-      marginRight: 10,
-      marginTop: 15,
-    },
-    dot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: COLORS.primary,
-    },
-    line: {
-      width: 2,
-      height: 45,
-      backgroundColor: COLORS.border,
-      marginVertical: 4,
-    },
-    input: {
-      backgroundColor: COLORS.surface,
-      color: COLORS.text,
-      padding: 16,
-      borderRadius: RADIUS.md,
-      fontSize: 16,
-      borderWidth: 1,
-      borderColor: 'transparent',
-    },
-    inputConfirmed: {
-      borderColor: COLORS.primary + '60',
-    },
-    suggestionList: {
-      backgroundColor: COLORS.surface,
-      borderRadius: RADIUS.md,
-      marginTop: 6,
-      maxHeight: 320,
-      borderWidth: 1,
-      borderColor: COLORS.border,
-    },
-    suggestionRow: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      padding: 14,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: COLORS.border,
-    },
-    suggestionIconWrap: {
-      width: 28,
-      alignItems: 'center',
-      marginTop: 1,
-    },
-    suggestionText: {
-      color: COLORS.text,
-      fontSize: 14,
-      flex: 1,
-    },
-
-    // ── Bottom sheet (SELECTING / matching / trip card) ──────────────────────
-    bottomSheetContainer: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      right: 0,
-      ...SHADOW.glow,
-    },
-    bottomSheet: {
-      backgroundColor: COLORS.surfaceElevated,
-      borderTopLeftRadius: RADIUS.xl,
-      borderTopRightRadius: RADIUS.xl,
-      padding: 20,
-      paddingBottom: 36,
-    },
-    sheetHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: 16,
-    },
-    routeSummary: {
-      backgroundColor: COLORS.surface,
-      borderRadius: RADIUS.md,
-      padding: 12,
-      marginBottom: 14,
-    },
-    routeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    routeDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-    },
-    routeDotLine: {
-      width: 2,
-      height: 16,
-      backgroundColor: COLORS.border,
-      marginLeft: 3,
-      marginVertical: 2,
-    },
-    optionList: {
-      marginBottom: 16,
-    },
-    optionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      padding: 14,
-      borderRadius: RADIUS.lg,
-      borderWidth: 1.5,
-      borderColor: 'transparent',
-    },
-    optionRowSelected: {
-      backgroundColor: COLORS.primary + '18',
-      borderColor: COLORS.primary + '60',
-    },
-    optionIconWrap: {
-      width: 48,
-      height: 48,
-      borderRadius: 24,
-      backgroundColor: COLORS.primary,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    primaryBtn: {
-      backgroundColor: COLORS.primary,
-      padding: 18,
-      borderRadius: RADIUS.lg,
-      alignItems: 'center',
-    },
-    primaryBtnDisabled: {
-      opacity: 0.5,
-    },
-    primaryBtnText: {
-      color: COLORS.text,
-      fontWeight: 'bold',
-      fontSize: 17,
-    },
-
-    // ── Matching (REQUESTING / WAITING) ───────────────────────────────────────
-    matchingSheet: {
-      alignItems: 'center',
-      paddingVertical: 28,
-    },
-
-    // ── Trip card (ACCEPTED / IN_PROGRESS) ────────────────────────────────────
-    etaPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      alignSelf: 'flex-start',
-      backgroundColor: COLORS.primary + '20',
-      borderRadius: RADIUS.pill,
-      paddingVertical: 6,
-      paddingHorizontal: 12,
-      marginBottom: 16,
-    },
-    etaPillText: {
-      color: COLORS.primary,
-      fontWeight: '700',
-      fontSize: 13,
-      marginLeft: 6,
-    },
-    driverInfoCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: 12,
-    },
-    driverAvatar: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      backgroundColor: COLORS.border,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    messageBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      backgroundColor: COLORS.surface,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    vehiclePlateRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      backgroundColor: COLORS.surface,
-      borderRadius: RADIUS.md,
-      paddingVertical: 10,
-      paddingHorizontal: 14,
-      marginBottom: 12,
-    },
-    plateChip: {
-      backgroundColor: COLORS.border,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: RADIUS.sm,
-    },
-    plateChipText: {
-      color: COLORS.text,
-      fontWeight: 'bold',
-      letterSpacing: 0.5,
-    },
-    destinationRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: 6,
-    },
-
-    // ── Rating modal ──────────────────────────────────────────────────────────
-    ratingOverlay: {
-      ...StyleSheet.absoluteFill,
-      backgroundColor: 'rgba(0,0,0,0.6)',
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: 24,
-    },
-    ratingCard: {
-      backgroundColor: COLORS.surfaceElevated,
-      borderRadius: RADIUS.xl,
-      padding: 24,
-      alignItems: 'center',
-      width: '100%',
-      maxWidth: 340,
-    },
-    starRow: {
-      flexDirection: 'row',
-    },
-  }));
-  const [pickup, setPickup] = useState('');
-  const [dropoff, setDropoff] = useState('');
-  const [pickupCoord, setPickupCoord] = useState<{ lat: number; lng: number } | null>(null);
-  const [dropoffCoord, setDropoffCoord] = useState<{ lat: number; lng: number } | null>(null);
-  const [rideState, setRideState] = useState<RideState>('IDLE');
-  const [activeRide, setActiveRide] = useState<any>(null);
-  const [liveDriverCoord, setLiveDriverCoord] = useState<{ lat: number; lng: number } | null>(null);
-  const [deviceLocation, setDeviceLocation] = useState<{ lat: number; lng: number } | null>(null);
-  const [nearbyDrivers, setNearbyDrivers] = useState<NearbyDriver[]>([]);
-  const [fareEstimate, setFareEstimate] = useState<FareEstimate | null>(null);
-  const [cancelling, setCancelling] = useState(false);
-  const [ratingRideId, setRatingRideId] = useState<string | null>(null);
-  const [submittingRating, setSubmittingRating] = useState(false);
-  const [messaging, setMessaging] = useState(false);
-  // Real road route for the active leg (driver→pickup, then pickup→dropoff),
-  // fetched from OSRM. Empty while loading/unavailable — renderMap() falls
-  // back to a visually-distinct straight dashed line, never a fake road path.
-  const [routePoints, setRoutePoints] = useState<RoutePoint[]>([]);
-  const [routeEtaMin, setRouteEtaMin] = useState<number | null>(null);
-  const [routeUnavailable, setRouteUnavailable] = useState(false);
-  const routedFromRef = useRef<RoutePoint | null>(null);
-  const lastRouteFetchRef = useRef<number>(0);
-  const mapRef = useRef<any>(null);
-  const riderLocationWatchRef = useRef<Location.LocationSubscription | null>(null);
-
-  // Geocoding suggestions
-  const [pickupSuggestions, setPickupSuggestions] = useState<GeocodeSuggestion[]>([]);
-  const [dropoffSuggestions, setDropoffSuggestions] = useState<GeocodeSuggestion[]>([]);
-  const [activeInput, setActiveInput] = useState<'pickup' | 'dropoff' | null>(null);
-  const searchTimeout = useRef<any>(null);
-
-  const mapCenter = deviceLocation ?? { lat: INITIAL_REGION.latitude, lng: INITIAL_REGION.longitude };
-  // Ride is always presented inside the app's persistent bottom tab bar (not
-  // a modal), so absolutely-positioned overlays need to clear it manually.
-  let tabBarHeight = 0;
-  try { tabBarHeight = useBottomTabBarHeight(); } catch { /* not mounted under a tab navigator */ }
-  // RideScreen renders its own floating minimize/exit + Rider/Driver toggle
-  // at `insets.top + 20`, roughly 44px tall — the search sheet's own header
-  // needs to start clear of that.
+  const p = useRidePalette();
+  const s = useMemo(() => makeStyles(p), [p]);
   const insets = useSafeAreaInsets();
-  const searchTopPadding = Math.max(insets.top, 20) + 60;
+  const { height } = useWindowDimensions();
+  const topInset = Math.max(insets.top, 20) + 56;
 
-  // ── Real device location (best-effort — falls back to the mock region) ──
+  const { fix, denied } = useRideLocation();
+  const here: Coord | null = fix ? { lat: fix.lat, lng: fix.lng } : null;
+  const [notice, setNotice] = useState<string | null>(null);
+  const { ride, setRide, receipt, setReceipt, driverAt, nearby, setNearby, refresh } = useRiderTrip(setNotice);
+
+  const [step, setStep] = useState<Step>('home');
+  const [pickup, setPickup] = useState<Place | null>(null);
+  const [dropoff, setDropoff] = useState<Place | null>(null);
+  const [field, setField] = useState<Field>('dropoff');
+  const [query, setQuery] = useState('');
+  const [suggestions, setSuggestions] = useState<GeocodeSuggestion[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [saving, setSaving] = useState<'home' | 'work' | null>(null);
+  const [pinFor, setPinFor] = useState<PinFor>('confirm');
+  const [pinStart, setPinStart] = useState<Coord>(FALLBACK_CENTER);
+  const [pinAt, setPinAt] = useState<Place | null>(null);
+  const [choice, setChoice] = useState<RideClassId>('GO');
+  const [estimate, setEstimate] = useState<any>(null);
+  const [places, setPlaces] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>([]);
+  const [balance, setBalance] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState<'trips' | 'cancel' | 'safety' | null>(null);
+  const [sheetHeight, setSheetHeight] = useState(220);
+  const [now, setNow] = useState(Date.now());
+  const [recenter, setRecenter] = useState(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pinTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const view = receipt ? 'receipt'
+    : ride ? (ride.status === 'REQUESTED' ? 'matching' : ride.status === 'IN_PROGRESS' ? 'trip' : 'arriving')
+    : step;
+
+  const from: Coord | null = ride ? { lat: ride.pickupLat, lng: ride.pickupLng } : pickup;
+  const to: Coord | null = ride ? { lat: ride.dropoffLat, lng: ride.dropoffLng } : dropoff;
+
+  const tripRoute = useRoadRoute(view === 'options' || view === 'matching' ? 'plan' : null, from, to);
+  const liveRoute = useRoadRoute(
+    view === 'arriving' ? 'approach' : view === 'trip' ? 'ride' : null,
+    driverAt ?? (view === 'trip' ? from : null),
+    view === 'arriving' ? from : to,
+  );
+
+  const loadExtras = async () => {
+    const [saved, past, wallet] = await Promise.all([
+      getJson('/ride/places').catch(() => null),
+      getJson('/ride/history').catch(() => null),
+      getJson('/wallets/me').catch(() => null),
+    ]);
+    if (saved) setPlaces(saved);
+    if (past) setHistory(past);
+    if (wallet) setBalance(Number(wallet.balanceMasheleni));
+  };
+  useEffect(() => { loadExtras(); }, [receipt?.id, ride?.status]);
+
+  // The device's position is the pickup unless the rider picks something else.
+  const usePositionAsPickup = async (at: Coord) => {
+    setPickup({ ...at, address: 'Current location' });
+    const address = await reversePlace(at.lat, at.lng);
+    setPickup((old) => (old && old.lat === at.lat && old.lng === at.lng ? { ...old, address } : old));
+  };
+  useEffect(() => { if (here && !pickup && !ride) usePositionAsPickup(here); }, [!!here, !ride]);
+
+  // The driver can see where the rider is waiting.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== 'granted' || cancelled) return;
-        const loc = await Location.getCurrentPositionAsync({});
-        if (!cancelled) setDeviceLocation({ lat: loc.coords.latitude, lng: loc.coords.longitude });
-      } catch { /* stay on the mock region */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    if (ride && ride.status !== 'REQUESTED' && fix) rideSocket.updateRiderLocation(fix.lat, fix.lng, ride.id);
+  }, [ride?.id, ride?.status, fix?.lat, fix?.lng]);
 
-  // ── Socket & active ride init ────────────────────────────────────────────
+  // Nearby cars while there is no trip yet.
   useEffect(() => {
-    let cancelled = false;
-
-    const init = async () => {
-      const socket = await rideSocket.connect();
-      if (cancelled || !socket) return;
-
-      // Check for existing active ride
-      try {
-        const res = await fetchApi('/ride/rider/active-ride');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && !cancelled) {
-            setActiveRide(data);
-            const status = data.status as string;
-            if (VALID_SERVER_STATES.includes(status as RideState)) {
-              setRideState(status as RideState);
-            }
-            if (data.pickupLat && data.pickupLng) {
-              setPickupCoord({ lat: data.pickupLat, lng: data.pickupLng });
-              setPickup(data.pickupAddress || '');
-            }
-            if (data.dropoffLat && data.dropoffLng) {
-              setDropoffCoord({ lat: data.dropoffLat, lng: data.dropoffLng });
-              setDropoff(data.dropoffAddress || '');
-            }
-            rideSocket.joinRideRoom(data.id);
-          }
-        }
-      } catch { /* server unreachable – stay in IDLE */ }
-
-      // Register listeners — socket is guaranteed to exist here
-      socket.on('rideAccepted', (ride: any) => {
-        if (cancelled) return;
-        setActiveRide(ride);
-        setRideState('ACCEPTED');
-        rideSocket.joinRideRoom(ride.id);
-      });
-
-      socket.on('rideStarted', (ride: any) => {
-        if (cancelled) return;
-        setActiveRide(ride);
-        setRideState('IN_PROGRESS');
-      });
-
-      socket.on('rideCompleted', (ride: any) => {
-        if (cancelled) return;
-        setRatingRideId(ride?.id ?? null);
-        setRideState('IDLE');
-        setActiveRide(null);
-        setLiveDriverCoord(null);
-        setPickup('');
-        setDropoff('');
-        setPickupCoord(null);
-        setDropoffCoord(null);
-        setFareEstimate(null);
-      });
-
-      socket.on('rideCancelled', (ride: any) => {
-        if (cancelled) return;
-        setRideState('IDLE');
-        setActiveRide(null);
-        setLiveDriverCoord(null);
-        setFareEstimate(null);
-        Alert.alert(
-          'Ride Cancelled',
-          ride?.cancelledBy === 'DRIVER' ? 'Your driver cancelled the ride.' : 'The ride was cancelled.',
-        );
-      });
-
-      socket.on('driverLocationUpdated', (payload: { lat: number; lng: number }) => {
-        if (cancelled) return;
-        setLiveDriverCoord({ lat: payload.lat, lng: payload.lng });
-        if (mapRef.current) {
-          mapRef.current.animateToRegion({
-            latitude: payload.lat,
-            longitude: payload.lng,
-            latitudeDelta: 0.01,
-            longitudeDelta: 0.01,
-          }, 800);
-        }
-      });
-
-      socket.on('onlineDriversUpdated', (payload: NearbyDriver) => {
-        if (cancelled) return;
-        setNearbyDrivers((prev) => {
-          if (payload.isOnline === false) return prev.filter((d) => d.userId !== payload.userId);
-          const idx = prev.findIndex((d) => d.userId === payload.userId);
-          const merged = { ...(idx >= 0 ? prev[idx] : { userId: payload.userId }), ...payload };
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = merged;
-            return next;
-          }
-          return [...prev, merged];
-        });
-      });
-    };
-
-    init();
-
-    return () => {
-      cancelled = true;
-      rideSocket.socket?.off('rideAccepted');
-      rideSocket.socket?.off('rideStarted');
-      rideSocket.socket?.off('rideCompleted');
-      rideSocket.socket?.off('rideCancelled');
-      rideSocket.socket?.off('driverLocationUpdated');
-      rideSocket.socket?.off('onlineDriversUpdated');
-      riderLocationWatchRef.current?.remove();
-    };
-  }, []);
-
-  // ── Lobby membership + nearby-driver seed while idle ─────────────────────
-  useEffect(() => {
-    if (rideState !== 'IDLE' && rideState !== 'SEARCH' && rideState !== 'SELECTING') return;
+    if (ride) return;
+    const at = pickup ?? here ?? FALLBACK_CENTER;
+    const load = () => getJson(`/ride/drivers/nearby?lat=${at.lat}&lng=${at.lng}`)
+      .then((list) => {
+        if (Array.isArray(list)) setNearby(list.map((d: any) => ({ id: d.userId, lat: d.lat, lng: d.lng })));
+      })
+      .catch(() => {});
     rideSocket.joinLobby();
-    fetchApi(`/ride/drivers/nearby?lat=${mapCenter.lat}&lng=${mapCenter.lng}`, {
-      headers: { 'Cache-Control': 'no-cache' },
-    })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((drivers) => setNearbyDrivers(Array.isArray(drivers) ? drivers : []))
-      .catch(() => {});
-    return () => { rideSocket.leaveLobby(); };
-  }, [rideState, mapCenter.lat, mapCenter.lng]);
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => { clearInterval(timer); rideSocket.leaveLobby(); };
+  }, [!ride, pickup?.lat, pickup?.lng, !!here]);
 
-  // ── Fare estimate as soon as both coords are set ─────────────────────────
   useEffect(() => {
-    if (!pickupCoord || !dropoffCoord) { setFareEstimate(null); return; }
-    let cancelled = false;
-    fetchApi(
-      `/ride/fare-estimate?pickupLat=${pickupCoord.lat}&pickupLng=${pickupCoord.lng}&dropoffLat=${dropoffCoord.lat}&dropoffLng=${dropoffCoord.lng}`,
-      { headers: { 'Cache-Control': 'no-cache' } },
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .then((est) => { if (!cancelled) setFareEstimate(est); })
+    if (view !== 'options' && view !== 'pin') return;
+    if (!pickup || !dropoff) return;
+    let gone = false;
+    const load = () => getJson(`/ride/fare-estimate?pickupLat=${pickup.lat}&pickupLng=${pickup.lng}&dropoffLat=${dropoff.lat}&dropoffLng=${dropoff.lng}`)
+      .then((est) => { if (!gone && est?.options) setEstimate(est); })
       .catch(() => {});
-    return () => { cancelled = true; };
-  }, [pickupCoord, dropoffCoord]);
+    load();
+    const timer = setInterval(load, 10_000);
+    return () => { gone = true; clearInterval(timer); };
+  }, [view, pickup?.lat, pickup?.lng, dropoff?.lat, dropoff?.lng]);
 
-  // ── Rider's own live location, once a driver is on the way ───────────────
   useEffect(() => {
-    if (!activeRide || (rideState !== 'ACCEPTED' && rideState !== 'IN_PROGRESS')) {
-      riderLocationWatchRef.current?.remove();
-      riderLocationWatchRef.current = null;
+    if (view !== 'matching') return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [view]);
+
+  useEffect(() => {
+    if (!receipt) return;
+    setStep('home');
+    setDropoff(null);
+    setPanel(null);
+  }, [receipt?.id]);
+
+  // ── Choosing places ───────────────────────────────────────────────────────
+  const openSearch = (which: Field = 'dropoff') => {
+    setSaving(null);
+    setField(which);
+    setQuery('');
+    setSuggestions([]);
+    setStep('search');
+  };
+
+  const addPlace = (label: 'home' | 'work') => {
+    setSaving(label);
+    setQuery('');
+    setSuggestions([]);
+    setStep('search');
+  };
+
+  const type = (text: string) => {
+    setQuery(text);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    if (text.trim().length < 3) { setSuggestions([]); setSearching(false); return; }
+    setSearching(true);
+    searchTimer.current = setTimeout(async () => {
+      setSuggestions(await searchPlaces(text, here));
+      setSearching(false);
+    }, 450);
+  };
+
+  const choose = async (place: Place) => {
+    setQuery('');
+    setSuggestions([]);
+    if (saving) {
+      const { ok, data } = await postJson('/ride/places', { label: saving, ...place });
+      if (!ok) setNotice(data?.message ?? 'Could not save that place.');
+      setSaving(null);
+      await loadExtras();
+      setStep('home');
       return;
     }
-    let cancelled = false;
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted' || cancelled) return;
-      riderLocationWatchRef.current = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, distanceInterval: 10, timeInterval: 3000 },
-        (loc) => rideSocket.updateRiderLocation(loc.coords.latitude, loc.coords.longitude, activeRide.id),
-      );
-    })();
-    return () => { riderLocationWatchRef.current?.remove(); riderLocationWatchRef.current = null; };
-  }, [activeRide?.id, rideState]);
-
-  // ── Real road route for the active leg ───────────────────────────────────
-  // ACCEPTED: driver's live position → pickup. IN_PROGRESS: → dropoff.
-  // Refetched when the driver has moved meaningfully (>150m) or the last
-  // fetch is stale (>20s) — not on every GPS tick, to stay a considerate
-  // client of OSRM's free public router.
-  useEffect(() => {
-    if (rideState !== 'ACCEPTED' && rideState !== 'IN_PROGRESS') {
-      setRoutePoints([]);
-      setRouteEtaMin(null);
-      setRouteUnavailable(false);
-      routedFromRef.current = null;
-      return;
+    if (field === 'pickup') {
+      setPickup(place);
+      if (dropoff) setStep('options'); else setField('dropoff');
+    } else {
+      setDropoff(place);
+      setEstimate(null);
+      if (pickup) setStep('options'); else setField('pickup');
     }
-    if (!pickupCoord || !dropoffCoord) return;
-    const to = rideState === 'ACCEPTED' ? pickupCoord : dropoffCoord;
-    const from = liveDriverCoord ?? pickupCoord;
+  };
 
-    const movedFar = !routedFromRef.current || haversineKm(routedFromRef.current, from) > 0.15;
-    const stale = Date.now() - lastRouteFetchRef.current > 20000;
-    if (!movedFar && !stale && routePoints.length > 0) return;
+  const goTo = (place: Place) => {
+    setDropoff(place);
+    setEstimate(null);
+    if (pickup) setStep('options');
+    else openSearch('pickup');
+  };
 
-    let cancelled = false;
-    lastRouteFetchRef.current = Date.now();
-    routedFromRef.current = from;
-    fetchRoute(from, to).then((result) => {
-      if (cancelled) return;
-      if (result) {
-        setRoutePoints(result.points);
-        setRouteEtaMin(Math.ceil(result.durationMin));
-        setRouteUnavailable(false);
-      } else {
-        setRouteUnavailable(true);
-      }
+  const openPin = (purpose: PinFor, start: Coord) => {
+    setPinFor(purpose);
+    setPinStart(start);
+    setPinAt(null);
+    setStep('pin');
+    movePin(start);
+  };
+
+  const movePin = (at: Coord) => {
+    if (pinTimer.current) clearTimeout(pinTimer.current);
+    setPinAt(null);
+    pinTimer.current = setTimeout(async () => {
+      setPinAt({ ...at, address: await reversePlace(at.lat, at.lng) });
+    }, 500);
+  };
+
+  // ── Trip actions ──────────────────────────────────────────────────────────
+  const request = async (start: Place) => {
+    if (!dropoff) return;
+    setBusy(true);
+    setNotice(null);
+    const { ok, data } = await postJson('/ride/rider/request', {
+      pickupLat: start.lat, pickupLng: start.lng, pickupAddress: start.address,
+      dropoffLat: dropoff.lat, dropoffLng: dropoff.lng, dropoffAddress: dropoff.address,
+      rideClass: choice,
     });
-    return () => { cancelled = true; };
-  }, [rideState, liveDriverCoord, pickupCoord, dropoffCoord]);
-
-  // ── Entering search: default pickup to the device's current location ────
-  // (Uber-style — the rider almost never needs to type their own pickup.)
-  useEffect(() => {
-    if (rideState !== 'SEARCH') return;
-    if (!pickupCoord && deviceLocation) {
-      setPickup('Current Location');
-      setPickupCoord(deviceLocation);
-    }
-  }, [rideState, deviceLocation]);
-
-  // ── Geocoding search with debounce ───────────────────────────────────────
-  const handleLocationSearch = useCallback((text: string, type: 'pickup' | 'dropoff') => {
-    if (type === 'pickup') {
-      setPickup(text);
-      setPickupCoord(null); // clear until user picks a suggestion
-    } else {
-      setDropoff(text);
-      setDropoffCoord(null);
-    }
-    setActiveInput(type);
-
-    if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(async () => {
-      const results = await searchAddress(text);
-      if (type === 'pickup') setPickupSuggestions(results);
-      else setDropoffSuggestions(results);
-    }, 400);
-  }, []);
-
-  const selectSuggestion = (suggestion: GeocodeSuggestion, type: 'pickup' | 'dropoff') => {
-    if (type === 'pickup') {
-      setPickup(suggestion.shortName);
-      setPickupCoord({ lat: suggestion.lat, lng: suggestion.lng });
-      setPickupSuggestions([]);
-      // The other side was already picked — move straight to ride options,
-      // matching Uber's "pick destination and go" fluid flow.
-      if (dropoffCoord) setRideState('SELECTING');
-    } else {
-      setDropoff(suggestion.shortName);
-      setDropoffCoord({ lat: suggestion.lat, lng: suggestion.lng });
-      setDropoffSuggestions([]);
-      if (pickupCoord) setRideState('SELECTING');
-    }
-    setActiveInput(null);
+    setBusy(false);
+    setPickup(start);
+    setStep('options');
+    if (ok) setRide(data);
+    else { setNotice(data?.message ?? 'Could not request the ride.'); refresh(); }
   };
 
-  // ── Ride actions ─────────────────────────────────────────────────────────
-  const openSearch = () => setRideState('SEARCH');
-
-  const requestRide = async () => {
-    if (!pickupCoord || !dropoffCoord) return;
-    setRideState('REQUESTING');
-    try {
-      // Fare is computed server-side from the coordinates — never sent from here.
-      const res = await fetchApi('/ride/rider/request', {
-        method: 'POST',
-        body: JSON.stringify({
-          pickupLat: pickupCoord.lat, pickupLng: pickupCoord.lng, pickupAddress: pickup,
-          dropoffLat: dropoffCoord.lat, dropoffLng: dropoffCoord.lng, dropoffAddress: dropoff,
-        })
-      });
-      if (res.ok) {
-        const ride = await res.json();
-        setActiveRide(ride);
-        setRideState('WAITING');
-        rideSocket.joinRideRoom(ride.id);
-      } else {
-        const data = await res.json().catch(() => null);
-        Alert.alert('Error requesting ride', data?.message || undefined);
-        setRideState('SELECTING');
-      }
-    } catch {
-      setRideState('SELECTING');
+  const confirmPin = async () => {
+    if (!pinAt) return;
+    if (pinFor === 'confirm') return request(pinAt);
+    if (pinFor === 'home' || pinFor === 'work') {
+      await postJson('/ride/places', { label: pinFor, ...pinAt });
+      await loadExtras();
+      setStep('home');
+      return;
     }
+    if (pinFor === 'pickup') { setPickup(pinAt); setStep(dropoff ? 'options' : 'search'); setField('dropoff'); }
+    else { setDropoff(pinAt); setEstimate(null); setStep(pickup ? 'options' : 'search'); setField('pickup'); }
   };
 
-  const cancelRide = async () => {
-    if (!activeRide) return;
-    setCancelling(true);
-    try {
-      const res = await fetchApi(`/ride/rider/cancel/${activeRide.id}`, { method: 'POST' });
-      if (res.ok) {
-        setRideState('IDLE');
-        setActiveRide(null);
-        setLiveDriverCoord(null);
-        setFareEstimate(null);
-      } else {
-        const data = await res.json().catch(() => null);
-        Alert.alert('Could not cancel', data?.message || 'Please try again.');
-      }
-    } finally {
-      setCancelling(false);
-    }
+  const cancel = async (reason: string) => {
+    if (!ride) return;
+    setPanel(null);
+    setBusy(true);
+    const { ok, data } = await postJson(`/ride/rider/cancel/${ride.id}`, { reason });
+    setBusy(false);
+    if (ok) setRide(null);
+    else { setNotice(data?.message ?? 'Could not cancel.'); refresh(); }
   };
 
-  const submitRating = async (rating: number) => {
-    if (!ratingRideId) return;
-    setSubmittingRating(true);
-    try {
-      await fetchApi(`/ride/rider/rate/${ratingRideId}`, {
-        method: 'POST',
-        body: JSON.stringify({ rating }),
-      });
-    } catch { /* not critical if this fails silently */ }
-    setSubmittingRating(false);
-    setRatingRideId(null);
-  };
+  const driver = ride?.driver;
+  const car = ride?.driverProfile;
+  const driverName = personName(driver, 'Your driver');
+  const eta = liveRoute ? Math.max(1, Math.round(liveRoute.durationMin)) : null;
 
-  // Opens (or creates) the real 1:1 chat thread with the assigned driver —
-  // reuses the app's existing chat system, not a stubbed "call" affordance.
   const messageDriver = async () => {
-    if (!navigation || !activeRide?.driver?.id || messaging) return;
-    setMessaging(true);
-    try {
-      const res = await fetchApi('/chats', {
-        method: 'POST',
-        body: JSON.stringify({ targetUserId: activeRide.driver.id }),
-      });
-      if (res.ok) {
-        const chat = await res.json();
-        navigation.navigate('Chat', {
-          screen: 'ChatRoom',
-          params: {
-            roomId: chat.id,
-            roomName: activeRide.driver.username || 'Driver',
-            roomType: 'DIRECT',
-            targetUserId: activeRide.driver.id,
-          },
-        });
-      }
-    } catch { /* non-critical */ }
-    setMessaging(false);
+    setPanel(null);
+    if (!navigation || !driver?.id) return;
+    const { ok, data } = await postJson('/chats', { targetUserId: driver.id });
+    if (!ok) { setNotice('Could not open the chat.'); return; }
+    navigation.navigate('Chat', {
+      screen: 'ChatRoom',
+      params: { roomId: data.id, roomName: driverName, roomType: 'DIRECT', targetUserId: driver.id },
+    });
   };
 
-  // ── Suggestion list (full-width rows, Uber-style) ────────────────────────
-  const renderSuggestionList = (suggestions: GeocodeSuggestion[], type: 'pickup' | 'dropoff') => {
-    if (activeInput !== type || suggestions.length === 0) return null;
-    return (
-      <ScrollView style={styles.suggestionList} keyboardShouldPersistTaps="handled">
-        {suggestions.map((s, i) => (
-          <TouchableOpacity
-            key={`${type}-${i}`}
-            style={styles.suggestionRow}
-            onPress={() => selectSuggestion(s, type)}
+  const shareTrip = async () => {
+    setPanel(null);
+    if (!ride) return;
+    const text = `I'm on a Guranda ride with ${driverName} in a ${[car?.vehicleColor, car?.vehicleMake, car?.vehicleModel].filter(Boolean).join(' ')}, plate ${car?.vehiclePlate ?? 'unknown'}, going to ${ride.dropoffAddress}.`;
+    try {
+      await Share.share({ message: text });
+    } catch {
+      await Clipboard.setStringAsync(text);
+      setNotice('Trip details copied. Paste them to someone you trust.');
+    }
+  };
+
+  // ── Map ───────────────────────────────────────────────────────────────────
+  const center = here ?? pickup ?? FALLBACK_CENTER;
+  const driverCar: MapCar[] = driverAt ? [{ id: 'mine', lat: driverAt.lat, lng: driverAt.lng, heading: driverAt.heading }] : [];
+  const liveKey = `${view}:${!!driverAt}:${liveRoute?.stamp ?? 0}`;
+  const map = {
+    home: { fit: [center], key: `home:${!!here}`, cars: nearby },
+    search: { fit: [center], key: 'search', cars: nearby },
+    pin: { fit: [pinStart], key: `pin:${pinFor}`, cars: [] },
+    options: { fit: tripRoute?.points ?? [from, to].filter(Boolean) as Coord[], key: `options:${tripRoute?.stamp ?? 0}:${dropoff?.lat}`, cars: nearby },
+    matching: { fit: [from ?? center], key: 'matching', cars: nearby },
+    arriving: { fit: [...driverCar, from!].filter(Boolean) as Coord[], key: liveKey, cars: driverCar },
+    trip: { fit: [...driverCar, to!].filter(Boolean) as Coord[], key: liveKey, cars: driverCar },
+    receipt: { fit: [center], key: 'receipt', cars: [] },
+  }[view];
+  const route = view === 'options' ? tripRoute : view === 'arriving' || view === 'trip' ? liveRoute : null;
+
+  // ── Sheets ────────────────────────────────────────────────────────────────
+  const saved = (label: string) => places.find((x) => x.label === label);
+  const recents = history
+    .filter((r) => r.dropoffAddress)
+    .filter((r, i, all) => all.findIndex((o) => o.dropoffAddress === r.dropoffAddress) === i)
+    .slice(0, 3)
+    .map((r) => ({ lat: r.dropoffLat, lng: r.dropoffLng, address: r.dropoffAddress }));
+
+  const placeShortcuts = (pick: (place: Place) => void) => (
+    <>
+      {(['home', 'work'] as const).map((label) => {
+        const place = saved(label);
+        const title = label === 'home' ? 'Home' : 'Work';
+        return (
+          <ListRow
+            key={label}
+            icon={label === 'home' ? 'home' : 'briefcase'}
+            title={place ? title : `Add ${title.toLowerCase()}`}
+            sub={place?.address}
+            onPress={() => (place ? pick({ lat: place.lat, lng: place.lng, address: place.address }) : addPlace(label))}
+            right={place ? (
+              <Pressable hitSlop={10} accessibilityLabel={`Change ${title.toLowerCase()}`} onPress={() => addPlace(label)}>
+                <Ionicons name="pencil" size={15} color={p.muted} />
+              </Pressable>
+            ) : undefined}
+          />
+        );
+      })}
+    </>
+  );
+
+  const homeSheet = (
+    <RideSheet>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      <Pressable style={s.where} onPress={() => openSearch()} accessibilityRole="button" accessibilityLabel="Where to?">
+        <Ionicons name="search" size={20} color={p.ink} />
+        <Text style={s.whereText}>Where to?</Text>
+        <View style={s.nowChip}>
+          <Ionicons name="time" size={13} color={p.ink} />
+          <Text style={s.nowText}>Now</Text>
+        </View>
+      </Pressable>
+      {placeShortcuts(goTo)}
+      {recents.slice(0, 2).map((place) => (
+        <ListRow key={place.address} icon="time-outline" title={place.address} onPress={() => goTo(place)} />
+      ))}
+      {history.length > 0 && <ListRow icon="receipt-outline" title="Your trips" onPress={() => setPanel('trips')} />}
+      {denied && <Text style={s.hint}>Location is off, so set your pickup yourself.</Text>}
+    </RideSheet>
+  );
+
+  const options: any[] = estimate?.options ?? [];
+  const picked = options.find((o) => o.id === choice);
+  const short = picked && balance !== null && balance < picked.fare;
+
+  const optionsSheet = (
+    <RideSheet>
+      <View style={s.sheetTop}>
+        <Pressable hitSlop={10} onPress={() => setStep('home')} accessibilityLabel="Back"><Ionicons name="arrow-back" size={22} color={p.ink} /></Pressable>
+        <Pressable style={{ flex: 1 }} onPress={() => openSearch()} accessibilityLabel="Change destination">
+          <Text style={s.title} numberOfLines={1}>{dropoff?.address}</Text>
+          <Text style={s.sub} numberOfLines={1}>
+            From {pickup?.address}
+            {tripRoute ? ` · ${kmText(tripRoute.distanceKm)} · ${Math.round(tripRoute.durationMin)} min` : ''}
+          </Text>
+        </Pressable>
+      </View>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      {!options.length && <ActivityIndicator color={p.ink} style={{ marginVertical: 30 }} />}
+      <ScrollView style={{ maxHeight: height * 0.34 }}>
+        {options.map((o) => (
+          <Pressable
+            key={o.id}
+            onPress={() => setChoice(o.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`${o.name} ${money(o.fare)}`}
+            style={[s.option, o.id === choice && { borderColor: p.ink }]}
           >
-            <View style={styles.suggestionIconWrap}>
-              <Ionicons name="location-outline" size={18} color={COLORS.textMuted} />
+            <CarArt kind={o.id} width={62} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.optionName}>{o.name}  <Ionicons name="person" size={12} color={p.muted} /> <Text style={s.sub}>{o.seats}</Text></Text>
+              <Text style={s.sub} numberOfLines={1}>
+                {o.pickupEtaMinutes === null
+                  ? 'No cars nearby right now'
+                  : `${o.pickupEtaMinutes} min away · arrive ${inMinutes(o.pickupEtaMinutes + (tripRoute?.durationMin ?? estimate.etaMinutes))}`}
+              </Text>
+              <Text style={s.blurb}>{o.blurb}</Text>
             </View>
-            <Text style={styles.suggestionText} numberOfLines={2}>{s.shortName}</Text>
-          </TouchableOpacity>
+            <Text style={s.price}>{money(o.fare)}</Text>
+          </Pressable>
         ))}
       </ScrollView>
-    );
-  };
-
-  // ── Rating modal ─────────────────────────────────────────────────────────
-  const renderRatingModal = () => {
-    if (!ratingRideId) return null;
-    return (
-      <View style={styles.ratingOverlay}>
-        <View style={styles.ratingCard}>
-          <Text style={[TYPOGRAPHY.h3, { marginBottom: 6 }]}>Ride completed!</Text>
-          <Text style={[TYPOGRAPHY.body2, { marginBottom: 20 }]}>How was your driver?</Text>
-          <View style={styles.starRow}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <TouchableOpacity key={n} disabled={submittingRating} onPress={() => submitRating(n)} style={{ padding: 6 }}>
-                <Ionicons name="star" size={36} color={COLORS.primary} />
-              </TouchableOpacity>
-            ))}
-          </View>
-          {submittingRating ? (
-            <ActivityIndicator color={COLORS.primary} style={{ marginTop: 10 }} />
-          ) : (
-            <TouchableOpacity onPress={() => setRatingRideId(null)} style={{ marginTop: 16 }}>
-              <Text style={[TYPOGRAPHY.body2, { color: COLORS.textMuted }]}>Skip</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+      <View style={s.pay}>
+        <Ionicons name="wallet" size={17} color={p.ink} />
+        <Text style={s.payText}>Wallet{balance !== null ? ` · ${money(balance)}` : ''}</Text>
+        {short && <Text style={[s.sub, { color: p.bad }]}>Not enough for this ride</Text>}
       </View>
-    );
-  };
-
-  // ── IDLE: compact "Where to?" pill — the map does the talking ───────────
-  const renderIdleBar = () => (
-    <View style={styles.idleBarWrap}>
-      <TouchableOpacity style={styles.whereToPill} onPress={openSearch} activeOpacity={0.85}>
-        <View style={styles.whereToIconWrap}>
-          <Ionicons name="search" size={18} color={COLORS.textMuted} />
-        </View>
-        <Text style={styles.whereToText}>Where to?</Text>
-      </TouchableOpacity>
-    </View>
+      <BigButton
+        label={`Choose ${RIDE_CLASS_NAMES[choice]}`}
+        disabled={!picked || short}
+        onPress={() => pickup && openPin('confirm', pickup)}
+      />
+    </RideSheet>
   );
 
-  // ── SEARCH: full-screen pickup/dropoff sheet ─────────────────────────────
-  const renderSearchSheet = () => (
-    <View style={[styles.searchSheet, { paddingTop: searchTopPadding }]}>
-      <View style={styles.searchHeader}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => setRideState('IDLE')}>
-          <Ionicons name="arrow-back" size={22} color={COLORS.text} />
-        </TouchableOpacity>
-        <Text style={[TYPOGRAPHY.h3, { marginLeft: 8 }]}>Plan your ride</Text>
-      </View>
-
-      <View style={styles.inputWrapper}>
-        <View style={styles.dotLine}>
-          <View style={styles.dot} />
-          <View style={styles.line} />
-          <View style={[styles.dot, { backgroundColor: COLORS.secondary }]} />
-        </View>
+  const pinTitle = { confirm: 'Confirm your pickup spot', pickup: 'Set your pickup', dropoff: 'Set your destination', home: 'Set your home', work: 'Set your work' }[pinFor];
+  const pinSheet = (
+    <RideSheet>
+      <View style={s.sheetTop}>
+        <Pressable hitSlop={10} onPress={() => setStep(pinFor === 'confirm' ? 'options' : 'search')} accessibilityLabel="Back"><Ionicons name="arrow-back" size={22} color={p.ink} /></Pressable>
         <View style={{ flex: 1 }}>
-          <TextInput
-            style={[styles.input, pickupCoord && styles.inputConfirmed]}
-            placeholder="Pickup location"
-            placeholderTextColor={COLORS.textMuted}
-            value={pickup}
-            onChangeText={(t) => handleLocationSearch(t, 'pickup')}
-            onFocus={() => setActiveInput('pickup')}
+          <Text style={s.title}>{pinTitle}</Text>
+          <Text style={s.sub}>Move the map to adjust</Text>
+        </View>
+      </View>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      <View style={s.addressBox}>
+        <Text style={s.addressText} numberOfLines={2}>{pinAt?.address ?? 'Finding the address…'}</Text>
+      </View>
+      <BigButton
+        label={pinFor === 'confirm' ? `Confirm pickup${picked ? ` · ${money(picked.fare)}` : ''}` : 'Confirm location'}
+        disabled={!pinAt}
+        busy={busy}
+        onPress={confirmPin}
+      />
+    </RideSheet>
+  );
+
+  const left = ride ? Math.max(0, new Date(ride.createdAt).getTime() + REQUEST_TTL_MS - now) : 0;
+  const matchingSheet = (
+    <RideSheet>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      <Text style={s.headline}>Finding your {RIDE_CLASS_NAMES[(ride?.rideClass as RideClassId) ?? 'GO']}…</Text>
+      <Text style={s.sub}>Asking drivers near your pickup</Text>
+      <View style={s.track}><View style={[s.fill, { width: `${100 - (left / REQUEST_TTL_MS) * 100}%` }]} /></View>
+      <ListRow icon="location" title={ride?.pickupAddress ?? ''} sub="Pickup" />
+      <ListRow icon="flag" title={ride?.dropoffAddress ?? ''} sub={money(ride?.fare)} />
+      <BigButton label="Cancel request" tone="danger" busy={busy} style={{ marginTop: 14 }} onPress={() => cancel('Cancelled while searching')} />
+    </RideSheet>
+  );
+
+  const driverBlock = (
+    <View style={s.driverRow}>
+      <PersonFace person={driver} />
+      <View style={{ flex: 1 }}>
+        <Text style={s.title} numberOfLines={1}>{driverName}</Text>
+        <View style={s.ratingRow}>
+          <Ionicons name="star" size={13} color={p.gold} />
+          <Text style={s.sub}>{Number(car?.rating ?? 5).toFixed(2)} · {car?.totalRides ?? 0} {car?.totalRides === 1 ? 'trip' : 'trips'}</Text>
+        </View>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={s.plate}>{car?.vehiclePlate ?? '—'}</Text>
+        <Text style={s.sub} numberOfLines={1}>{[car?.vehicleColor, car?.vehicleMake, car?.vehicleModel].filter(Boolean).join(' ') || 'Car'}</Text>
+      </View>
+    </View>
+  );
+
+  const actions = (
+    <View style={s.actions}>
+      <ActionButton icon="chatbubble-ellipses" label="Message" onPress={messageDriver} />
+      <ActionButton icon="share-social" label="Share trip" onPress={shareTrip} />
+      <ActionButton icon="shield-checkmark" label="Safety" tint={p.accent} onPress={() => setPanel('safety')} />
+      {view === 'arriving' && <ActionButton icon="close" label="Cancel" tint={p.bad} onPress={() => setPanel('cancel')} />}
+    </View>
+  );
+
+  const arrivingSheet = (
+    <RideSheet>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      <Text style={s.headline}>{ride?.arrivedAt ? 'Your driver is here' : eta ? `Pickup in ${eta} min` : 'Your driver is on the way'}</Text>
+      <Text style={s.sub}>{ride?.arrivedAt ? 'Check the plate before you get in' : ride?.pickupAddress}</Text>
+      {!!ride?.pin && (
+        <View style={s.pinRow} accessibilityLabel={`Start code ${ride.pin}`}>
+          <Text style={[s.sub, { flex: 1 }]}>Give your driver this code to start</Text>
+          {ride.pin.split('').map((digit: string, i: number) => <Text key={i} style={s.digit}>{digit}</Text>)}
+        </View>
+      )}
+      {driverBlock}
+      {actions}
+    </RideSheet>
+  );
+
+  const total = ride?.distanceKm || 1;
+  const remaining = liveRoute?.distanceKm ?? total;
+  const tripSheet = (
+    <RideSheet>
+      <Notice text={notice} onClose={() => setNotice(null)} />
+      <Text style={s.headline}>{eta ? `Arriving at ${inMinutes(eta)}` : 'On your way'}</Text>
+      <Text style={s.sub} numberOfLines={1}>{ride?.dropoffAddress} · {money(ride?.fare)}</Text>
+      <View style={s.track}><View style={[s.fill, { width: `${Math.min(96, Math.max(4, (1 - remaining / Math.max(total, remaining)) * 100))}%` }]} /></View>
+      {driverBlock}
+      {actions}
+    </RideSheet>
+  );
+
+  const searchPanel = (
+    <View style={[s.full, { paddingTop: topInset + 8, paddingBottom: insets.bottom }]}>
+      <View style={s.sheetTop}>
+        <Pressable hitSlop={10} onPress={() => setStep(dropoff && pickup && !saving ? 'options' : 'home')} accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={24} color={p.ink} />
+        </Pressable>
+        <Text style={s.title}>{saving ? `Set your ${saving} address` : 'Plan your ride'}</Text>
+      </View>
+      {saving ? (
+        <TextInput autoFocus style={s.input} placeholder="Search for an address" placeholderTextColor={p.muted} value={query} onChangeText={type} />
+      ) : (
+        <View style={s.fields}>
+          <View style={s.rail}>
+            <View style={s.railDot} />
+            <View style={s.railLine} />
+            <View style={s.railSquare} />
+          </View>
+          <View style={{ flex: 1, gap: 8 }}>
+            {(['pickup', 'dropoff'] as const).map((which) => {
+              const place = which === 'pickup' ? pickup : dropoff;
+              return (
+                <TextInput
+                  key={`${which}:${field === which}`}
+                  autoFocus={field === which}
+                  style={[s.input, field === which && { borderColor: p.ink }]}
+                  placeholder={which === 'pickup' ? 'Pickup location' : 'Where to?'}
+                  placeholderTextColor={p.muted}
+                  value={field === which ? query : place?.address ?? ''}
+                  onFocus={() => { if (field !== which) { setField(which); setQuery(''); setSuggestions([]); } }}
+                  onChangeText={type}
+                />
+              );
+            })}
+          </View>
+        </View>
+      )}
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }}>
+        {searching && <ActivityIndicator color={p.ink} style={{ marginVertical: 12 }} />}
+        {suggestions.map((x) => (
+          <ListRow
+            key={`${x.lat},${x.lng}`}
+            icon="location-outline"
+            title={x.shortName}
+            sub={here ? `${kmText(haversineKm(here, x))} away` : undefined}
+            onPress={() => choose({ lat: x.lat, lng: x.lng, address: x.shortName })}
           />
-          {renderSuggestionList(pickupSuggestions, 'pickup')}
-          <TextInput
-            style={[styles.input, { marginTop: 12 }, dropoffCoord && styles.inputConfirmed]}
-            placeholder="Where to?"
-            placeholderTextColor={COLORS.textMuted}
-            value={dropoff}
-            onChangeText={(t) => handleLocationSearch(t, 'dropoff')}
-            onFocus={() => setActiveInput('dropoff')}
-            autoFocus={!!pickupCoord}
-          />
-          {renderSuggestionList(dropoffSuggestions, 'dropoff')}
-        </View>
-      </View>
-
-      {activeInput === null && (
-        <Text style={[TYPOGRAPHY.caption, { marginTop: 4 }]}>
-          Select a pickup and a destination to see ride options.
-        </Text>
-      )}
+        ))}
+        {!searching && query.trim().length >= 3 && !suggestions.length && <Text style={s.hint}>No matching places found.</Text>}
+        {field === 'pickup' && !saving && here && (
+          <ListRow icon="navigate" title="Use my current location" onPress={() => { usePositionAsPickup(here); if (dropoff) setStep('options'); else setField('dropoff'); }} />
+        )}
+        <ListRow icon="pin" title="Set location on map" onPress={() => openPin(saving ?? field, (field === 'pickup' ? pickup : dropoff) ?? center)} />
+        {!saving && suggestions.length === 0 && (
+          <>
+            {placeShortcuts(choose)}
+            {recents.map((place) => <ListRow key={place.address} icon="time-outline" title={place.address} onPress={() => choose(place)} />)}
+          </>
+        )}
+      </ScrollView>
     </View>
   );
 
-  // ── SELECTING: Uber-style ride option list ───────────────────────────────
-  const renderRideOptions = () => (
-    <View style={styles.bottomSheet}>
-      <View style={styles.sheetHeader}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => setRideState('SEARCH')}>
-          <Ionicons name="arrow-back" size={20} color={COLORS.text} />
-        </TouchableOpacity>
-        <Text style={TYPOGRAPHY.h3}>Choose a ride</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
-      <TouchableOpacity style={styles.routeSummary} onPress={() => setRideState('SEARCH')} activeOpacity={0.8}>
-        <View style={styles.routeRow}>
-          <View style={[styles.routeDot, { backgroundColor: COLORS.primary }]} />
-          <Text style={[TYPOGRAPHY.body2, { flex: 1, marginLeft: 10 }]} numberOfLines={1}>{pickup}</Text>
-        </View>
-        <View style={styles.routeDotLine} />
-        <View style={styles.routeRow}>
-          <View style={[styles.routeDot, { backgroundColor: COLORS.secondary }]} />
-          <Text style={[TYPOGRAPHY.body2, { flex: 1, marginLeft: 10 }]} numberOfLines={1}>{dropoff}</Text>
-        </View>
-      </TouchableOpacity>
-
-      <View style={styles.optionList}>
-        <View style={[styles.optionRow, styles.optionRowSelected]}>
-          <View style={styles.optionIconWrap}>
-            <Ionicons name="car-sport" size={26} color={COLORS.text} />
-          </View>
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={TYPOGRAPHY.h4}>Guranda Standard</Text>
-            <Text style={TYPOGRAPHY.body2}>
-              {fareEstimate ? `${fareEstimate.distanceKm.toFixed(1)} km · ${fareEstimate.etaMinutes} min away` : 'Calculating...'}
-            </Text>
-          </View>
-          {fareEstimate ? (
-            <Text style={TYPOGRAPHY.h3}>{formatCurrency(fareEstimate.fare)}</Text>
-          ) : (
-            <ActivityIndicator color={COLORS.primary} />
-          )}
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.primaryBtn, !fareEstimate && styles.primaryBtnDisabled]}
-        onPress={requestRide}
-        disabled={!fareEstimate}
-      >
-        <Text style={styles.primaryBtnText}>
-          {fareEstimate ? `Confirm · ${formatCurrency(fareEstimate.fare)}` : 'Confirm Ride'}
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  // ── REQUESTING / WAITING: matching animation ─────────────────────────────
-  const renderMatching = () => (
-    <View style={[styles.bottomSheet, styles.matchingSheet]}>
-      <ActivityIndicator size="small" color={COLORS.primary} style={{ marginBottom: 12 }} />
-      <Text style={TYPOGRAPHY.h4}>
-        {rideState === 'REQUESTING' ? 'Requesting your ride...' : 'Looking for nearby drivers...'}
-      </Text>
-      <Text style={[TYPOGRAPHY.body2, { marginTop: 6, textAlign: 'center' }]}>
-        We'll notify you as soon as a driver accepts.
-      </Text>
-      <TouchableOpacity onPress={cancelRide} disabled={cancelling} style={{ marginTop: 16 }}>
-        <Text style={[TYPOGRAPHY.body2, { color: COLORS.textMuted, textDecorationLine: 'underline' }]}>
-          {cancelling ? 'Cancelling...' : 'Cancel'}
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  // ── ACCEPTED / IN_PROGRESS: compact driver trip card ─────────────────────
-  const renderTripCard = () => (
-    <View style={styles.bottomSheet}>
-      <View style={styles.etaPill}>
-        <Ionicons name="time-outline" size={14} color={COLORS.primary} />
-        <Text style={styles.etaPillText}>
-          {rideState === 'ACCEPTED'
-            ? `Driver arriving${routeEtaMin ?? fareEstimate?.etaMinutes ? ` in ${routeEtaMin ?? fareEstimate?.etaMinutes} min` : ''}`
-            : 'On your way'}
-        </Text>
-      </View>
-      {routeUnavailable && (
-        <Text style={[TYPOGRAPHY.caption, { marginTop: -10, marginBottom: 10 }]}>
-          Road route unavailable right now — showing a direct line.
-        </Text>
-      )}
-
-      <View style={styles.driverInfoCard}>
-        <View style={styles.driverAvatar}>
-          <Ionicons name="person" size={26} color={COLORS.text} />
-        </View>
-        <View style={{ flex: 1, marginLeft: 14 }}>
-          <Text style={TYPOGRAPHY.h4}>{activeRide?.driver?.username || 'Driver'}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-            <Ionicons name="star" size={13} color={COLORS.gold} />
-            <Text style={[TYPOGRAPHY.body2, { marginLeft: 4 }]}>
-              {(activeRide?.driverProfile?.rating ?? 5).toFixed(1)} · {activeRide?.driverProfile?.totalRides ?? 0} rides
-            </Text>
-          </View>
-        </View>
-        <TouchableOpacity style={styles.messageBtn} onPress={messageDriver} disabled={messaging || !navigation}>
-          {messaging ? (
-            <ActivityIndicator size="small" color={COLORS.text} />
-          ) : (
-            <Ionicons name="chatbubble-ellipses" size={18} color={COLORS.text} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.vehiclePlateRow}>
-        <Text style={TYPOGRAPHY.body2}>{activeRide?.driverProfile?.vehicleModel || 'Vehicle'}</Text>
-        <View style={styles.plateChip}>
-          <Text style={styles.plateChipText}>{activeRide?.driverProfile?.vehiclePlate || '—'}</Text>
-        </View>
-      </View>
-
-      <View style={styles.destinationRow}>
-        <Ionicons name="location" size={16} color={COLORS.secondary} />
-        <Text style={[TYPOGRAPHY.body1, { flex: 1, marginLeft: 8 }]} numberOfLines={1}>{activeRide?.dropoffAddress}</Text>
-        {!!activeRide?.fare && <Text style={TYPOGRAPHY.body2}>{formatCurrency(activeRide.fare)}</Text>}
-      </View>
-
-      {rideState === 'ACCEPTED' && (
-        <TouchableOpacity onPress={cancelRide} disabled={cancelling} style={{ marginTop: 14, alignItems: 'center' }}>
-          <Text style={[TYPOGRAPHY.body2, { color: COLORS.textMuted }]}>
-            {cancelling ? 'Cancelling...' : 'Cancel Ride'}
-          </Text>
-        </TouchableOpacity>
-      )}
-    </View>
-  );
-
-  const renderBottomContent = () => {
-    switch (rideState) {
-      case 'IDLE': return renderIdleBar();
-      case 'SEARCH': return renderSearchSheet();
-      case 'SELECTING': return renderRideOptions();
-      case 'REQUESTING':
-      case 'WAITING': return renderMatching();
-      case 'ACCEPTED':
-      case 'IN_PROGRESS': return renderTripCard();
-      default: return renderIdleBar();
-    }
-  };
-
-  // ── Map rendering ────────────────────────────────────────────────────────
-  const renderMap = () => {
-    const liveDriverPin = liveDriverCoord
-      ? [{ id: 'live-driver', lat: liveDriverCoord.lat, lng: liveDriverCoord.lng, name: activeRide?.driver?.username || 'Driver', car: '🚗 En route' }]
-      : [];
-    const idleDriverPins = nearbyDrivers.map((d) => ({
-      id: d.userId,
-      lat: d.lat,
-      lng: d.lng,
-      name: 'Driver nearby',
-      car: d.vehicleModel || undefined,
-    }));
-    const showIdlePins = rideState === 'IDLE' || rideState === 'SEARCH' || rideState === 'SELECTING';
-
-    // Real OSRM road route when available (fetched in the effect above);
-    // falls back to an honest straight dashed line while loading/unavailable
-    // — never presented as if it were the real route.
-    const straightFallback: { lat: number; lng: number }[] =
-      rideState === 'ACCEPTED' && pickupCoord && dropoffCoord
-        ? [liveDriverCoord ?? pickupCoord, pickupCoord, dropoffCoord]
-        : rideState === 'IN_PROGRESS' && dropoffCoord
-        ? [liveDriverCoord ?? dropoffCoord, dropoffCoord]
-        : [];
-    const hasRealRoute = routePoints.length > 1;
-    const displayRoute = hasRealRoute ? routePoints : straightFallback;
-
-    if (Platform.OS === 'web' && LeafletMap) {
-      return (
-        <LeafletMap
-          center={{ lat: mapCenter.lat, lng: mapCenter.lng }}
-          selfCoord={deviceLocation}
-          pickupCoord={pickupCoord}
-          dropoffCoord={dropoffCoord}
-          driverPins={showIdlePins ? idleDriverPins : liveDriverPin}
-          route={displayRoute.length > 1 ? displayRoute : undefined}
-          routeIsApproximate={!hasRealRoute}
-        />
-      );
-    }
-
-    if (Platform.OS !== 'web' && MapView) {
-      return (
-        <MapView
-          ref={mapRef}
-          style={StyleSheet.absoluteFill}
-          initialRegion={deviceLocation ? { latitude: deviceLocation.lat, longitude: deviceLocation.lng, latitudeDelta: 0.05, longitudeDelta: 0.05 } : INITIAL_REGION}
-          customMapStyle={RIDE_MAP_STYLE}
-          showsUserLocation={true}
-          showsMyLocationButton={true}
-        >
-          {Marker && pickupCoord && (
-            <Marker coordinate={{ latitude: pickupCoord.lat, longitude: pickupCoord.lng }} title="Pickup" pinColor={COLORS.primary} />
-          )}
-          {Marker && dropoffCoord && (
-            <Marker coordinate={{ latitude: dropoffCoord.lat, longitude: dropoffCoord.lng }} title="Dropoff" pinColor={COLORS.secondary} />
-          )}
-          {Marker && showIdlePins && nearbyDrivers.map((driver) => (
-            <Marker
-              key={driver.userId}
-              coordinate={{ latitude: driver.lat, longitude: driver.lng }}
-              title="Driver nearby"
-              description={driver.vehicleModel || undefined}
-              pinColor={COLORS.secondary}
-            />
-          ))}
-          {Marker && liveDriverCoord && (
-            <Marker
-              coordinate={{ latitude: liveDriverCoord.lat, longitude: liveDriverCoord.lng }}
-              title={activeRide?.driver?.username || 'Driver'}
-              description="On the way"
-              pinColor={COLORS.warning}
-            />
-          )}
-          {Polyline && displayRoute.length > 1 && (
-            <Polyline
-              coordinates={displayRoute.map((p) => ({ latitude: p.lat, longitude: p.lng }))}
-              strokeColor={COLORS.primary}
-              strokeWidth={hasRealRoute ? 4 : 3}
-              lineDashPattern={hasRealRoute ? undefined : [6, 8]}
-            />
-          )}
-        </MapView>
-      );
-    }
-
-    // Fallback — no map available
-    return (
-      <View style={styles.mapFallback}>
-        <View style={styles.mapGrid} />
-        <View style={styles.mapOverlay} />
-      </View>
-    );
-  };
+  const sheets = { home: homeSheet, search: null, options: optionsSheet, pin: pinSheet, matching: matchingSheet, arriving: arrivingSheet, trip: tripSheet, receipt: null };
 
   return (
-    <View style={styles.container}>
-      {renderMap()}
-      {(rideState === 'REQUESTING' || rideState === 'WAITING') && (
-        <View style={styles.radarWrap}>
-          <PulsingRadar />
+    <View style={s.root}>
+      <RideMap
+        dark={p.dark}
+        center={center}
+        self={here}
+        pickup={view === 'options' || view === 'matching' || view === 'arriving' ? from : null}
+        dropoff={view === 'options' || view === 'trip' ? to : null}
+        pickupLabel={view === 'arriving' ? (ride?.arrivedAt ? 'Meet here' : eta ? `${eta} min` : undefined) : view === 'options' && picked?.pickupEtaMinutes ? `${picked.pickupEtaMinutes} min` : undefined}
+        dropoffLabel={view === 'trip' && eta ? `Arrive ${inMinutes(eta)}` : undefined}
+        cars={map.cars}
+        route={route?.points}
+        approximate={route ? !route.real : false}
+        searching={view === 'matching'}
+        fit={map.fit}
+        focusKey={`${map.key}:${recenter}`}
+        topInset={topInset}
+        bottomInset={sheetHeight}
+        pinMode={view === 'pin'}
+        onPinMove={movePin}
+      />
+
+      {view === 'pin' && (
+        <View style={s.centerPin} pointerEvents="none">
+          <View style={s.pinHead}><View style={s.pinDot} /></View>
+          <View style={s.pinStem} />
         </View>
       )}
-      <View
-        style={[
-          rideState === 'SEARCH' ? styles.searchSheetContainer : styles.bottomSheetContainer,
-          rideState === 'SEARCH' ? { paddingBottom: tabBarHeight } : { bottom: tabBarHeight },
-        ]}
-      >
-        {renderBottomContent()}
-      </View>
-      {renderRatingModal()}
+
+      {(view === 'home' || view === 'arriving' || view === 'trip') && (
+        <View style={[s.recenter, { bottom: sheetHeight + 28 }]}>
+          <RoundIcon icon="locate" label="Recentre the map" onPress={() => setRecenter((n) => n + 1)} />
+        </View>
+      )}
+
+      {view === 'search' ? searchPanel : (
+        <View style={s.bottom} pointerEvents="box-none" onLayout={(e) => setSheetHeight(Math.round(e.nativeEvent.layout.height))}>
+          {sheets[view]}
+        </View>
+      )}
+
+      {view === 'receipt' && (
+        <RideReceipt
+          receipt={receipt}
+          topInset={topInset}
+          bottomInset={insets.bottom}
+          onClose={() => setReceipt(null)}
+          onBookAgain={(place) => { setReceipt(null); goTo(place); }}
+        />
+      )}
+
+      {panel === 'trips' && (
+        <View style={[s.full, { paddingTop: topInset + 8, paddingBottom: insets.bottom }]}>
+          <View style={s.sheetTop}>
+            <Pressable hitSlop={10} onPress={() => setPanel(null)} accessibilityLabel="Back"><Ionicons name="arrow-back" size={24} color={p.ink} /></Pressable>
+            <Text style={s.title}>Your trips</Text>
+          </View>
+          <ScrollView>
+            {history.map((r) => (
+              <ListRow
+                key={r.id}
+                icon={r.status === 'COMPLETED' ? 'car' : 'close-circle-outline'}
+                title={r.dropoffAddress ?? 'Trip'}
+                sub={`${new Date(r.createdAt).toLocaleDateString()} · ${r.status === 'COMPLETED' ? money(r.fare + r.tip) : 'Cancelled'}`}
+                onPress={() => {
+                  setPanel(null);
+                  if (r.status === 'COMPLETED') setReceipt(r);
+                  else goTo({ lat: r.dropoffLat, lng: r.dropoffLng, address: r.dropoffAddress });
+                }}
+                right={<Ionicons name="chevron-forward" size={16} color={p.muted} />}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      )}
+
+      {(panel === 'cancel' || panel === 'safety') && (
+        <View style={s.scrim}>
+          <Pressable style={{ flex: 1 }} onPress={() => setPanel(null)} accessibilityLabel="Close" />
+          <RideSheet>
+            {panel === 'cancel' ? (
+              <>
+                <Text style={s.headline}>Cancel this trip?</Text>
+                {CANCEL_REASONS.map((reason) => <ListRow key={reason} icon="ellipse-outline" title={reason} onPress={() => cancel(reason)} />)}
+                <BigButton label="Keep my trip" style={{ marginTop: 14 }} onPress={() => setPanel(null)} />
+              </>
+            ) : (
+              <>
+                <Text style={s.headline}>Safety</Text>
+                <ListRow icon="share-social" title="Share trip details" sub="Send the car and destination to someone you trust" onPress={shareTrip} />
+                <ListRow icon="call" title={`Call ${EMERGENCY_NUMBER}`} sub="Emergency services" onPress={() => Linking.openURL(`tel:${EMERGENCY_NUMBER}`)} />
+                <ListRow icon="chatbubble-ellipses" title="Message your driver" onPress={messageDriver} />
+                <BigButton label="Close" tone="soft" style={{ marginTop: 14 }} onPress={() => setPanel(null)} />
+              </>
+            )}
+          </RideSheet>
+        </View>
+      )}
     </View>
   );
 }
+
+const makeStyles = (p: RidePalette) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: p.paper },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  full: { ...StyleSheet.absoluteFill, backgroundColor: p.paper, paddingHorizontal: 18 },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.45)' },
+  where: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: p.card, borderRadius: 14, paddingHorizontal: 16, height: 58, marginBottom: 4 },
+  whereText: { flex: 1, color: p.ink, fontSize: 19, fontWeight: '700' },
+  nowChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: p.paper, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
+  nowText: { color: p.ink, fontSize: 12.5, fontWeight: '700' },
+  hint: { color: p.muted, fontSize: 12.5, marginTop: 10, textAlign: 'center' },
+  sheetTop: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 12 },
+  title: { color: p.ink, fontSize: 17, fontWeight: '700' },
+  sub: { color: p.muted, fontSize: 13 },
+  blurb: { color: p.muted, fontSize: 11.5 },
+  headline: { color: p.ink, fontSize: 22, fontWeight: '800', marginBottom: 2 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 2, borderColor: 'transparent', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 8 },
+  optionName: { color: p.ink, fontSize: 16, fontWeight: '700' },
+  price: { color: p.ink, fontSize: 16, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  pay: { flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: p.line, paddingVertical: 10, marginTop: 6 },
+  payText: { color: p.ink, fontSize: 14, fontWeight: '600', flex: 1 },
+  addressBox: { backgroundColor: p.card, borderRadius: 12, padding: 14, marginBottom: 12 },
+  addressText: { color: p.ink, fontSize: 15, fontWeight: '600' },
+  track: { height: 5, borderRadius: 3, backgroundColor: p.card, overflow: 'hidden', marginVertical: 14 },
+  fill: { height: 5, borderRadius: 3, backgroundColor: p.accent },
+  driverRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  plate: { color: p.ink, fontSize: 20, fontWeight: '900', letterSpacing: 0.5 },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: p.card, borderRadius: 12, padding: 12, marginTop: 10 },
+  digit: { width: 30, height: 36, lineHeight: 36, textAlign: 'center', borderRadius: 8, overflow: 'hidden', backgroundColor: p.ink, color: p.paper, fontSize: 19, fontWeight: '900' },
+  actions: { flexDirection: 'row', justifyContent: 'space-around', borderTopWidth: 1, borderTopColor: p.line, paddingTop: 12 },
+  fields: { flexDirection: 'row', gap: 10, marginBottom: 8 },
+  rail: { width: 14, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  railDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: p.ink },
+  railLine: { width: 2, height: 36, backgroundColor: p.line },
+  railSquare: { width: 9, height: 9, backgroundColor: p.ink },
+  input: { backgroundColor: p.card, color: p.ink, borderRadius: 10, borderWidth: 2, borderColor: 'transparent', paddingHorizontal: 14, height: 48, fontSize: 15, marginBottom: 0 },
+  recenter: { position: 'absolute', right: 14 },
+  centerPin: { position: 'absolute', left: '50%', top: '50%', marginLeft: -16, marginTop: -48, alignItems: 'center', width: 32 },
+  pinHead: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#111', borderWidth: 2, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
+  pinDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#FFF' },
+  pinStem: { width: 3, height: 16, backgroundColor: '#111' },
+});

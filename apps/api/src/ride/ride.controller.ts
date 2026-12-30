@@ -2,6 +2,7 @@ import {
   Controller,
   Post,
   Get,
+  Delete,
   Body,
   UseGuards,
   Request,
@@ -21,37 +22,43 @@ export class RideController {
   ) {}
 
   @Post('driver/profile')
-  async createDriverProfile(@Request() req: any, @Body() body: any) {
+  createDriverProfile(@Request() req: any, @Body() body: any) {
     return this.rideService.createDriverProfile(req.user.userId, body);
   }
 
   @Get('driver/profile')
-  async getDriverProfile(@Request() req: any) {
+  getDriverProfile(@Request() req: any) {
     return this.rideService.getDriverProfile(req.user.userId);
   }
 
+  @Get('driver/summary')
+  getDriverSummary(@Request() req: any) {
+    return this.rideService.getDriverSummary(req.user.userId);
+  }
+
+  @Get('driver/requests')
+  getOpenRequests(@Request() req: any) {
+    return this.rideService.getOpenRequests(req.user.userId);
+  }
+
   @Post('driver/status')
-  async setDriverOnlineStatus(
-    @Request() req: any,
-    @Body() body: { isOnline: boolean },
-  ) {
-    const profile = await this.rideService.setDriverOnlineStatus(
-      req.user.userId,
-      body.isOnline,
-    );
+  async setDriverOnlineStatus(@Request() req: any, @Body() body: { isOnline: boolean }) {
+    const profile = await this.rideService.setDriverOnlineStatus(req.user.userId, !!body.isOnline);
     this.rideGateway.broadcastLobbyUpdate({
       userId: req.user.userId,
       isOnline: profile.isOnline,
       lat: profile.currentLat,
       lng: profile.currentLng,
       vehicleModel: profile.vehicleModel,
+      vehicleClass: profile.vehicleClass,
       rating: profile.rating,
     });
     return profile;
   }
 
   @Get('fare-estimate')
-  async getFareEstimate(
+  getFareEstimate(
+    @Request() req: any,
     @Query('pickupLat') pickupLat: string,
     @Query('pickupLng') pickupLng: string,
     @Query('dropoffLat') dropoffLat: string,
@@ -62,95 +69,114 @@ export class RideController {
       parseFloat(pickupLng),
       parseFloat(dropoffLat),
       parseFloat(dropoffLng),
+      req.user.userId,
     );
   }
 
   @Get('drivers/nearby')
-  async getNearbyOnlineDrivers(
-    @Query('lat') lat: string,
-    @Query('lng') lng: string,
-  ) {
-    return this.rideService.getNearbyOnlineDrivers(parseFloat(lat), parseFloat(lng));
+  getNearbyOnlineDrivers(@Request() req: any, @Query('lat') lat: string, @Query('lng') lng: string) {
+    return this.rideService.getNearbyOnlineDrivers(parseFloat(lat), parseFloat(lng), req.user.userId);
   }
 
   @Post('rider/request')
   async requestRide(@Request() req: any, @Body() body: any) {
-    const { ride, matchedDriverIds } = await this.rideService.requestRide(
-      req.user.userId,
-      body,
-    );
-
+    const { ride, matchedDriverIds } = await this.rideService.requestRide(req.user.userId, body);
     // Targeted — only the matched nearby drivers hear about this request.
-    this.rideGateway.notifyDrivers(matchedDriverIds, 'rideRequested', ride);
+    this.rideGateway.notifyDrivers(matchedDriverIds, 'rideRequested', RideService.forDriver(ride));
     return ride;
   }
+
+  // Each person gets their own copy of a trip: the start code is the rider's alone.
 
   @Post('driver/accept/:rideId')
   async acceptRide(@Request() req: any, @Param('rideId') rideId: string) {
     const ride = await this.rideService.acceptRide(req.user.userId, rideId);
-
     this.rideGateway.broadcastToUser(ride.riderId, 'rideAccepted', ride);
-    this.rideGateway.broadcastToRide(rideId, 'rideAccepted', ride);
-    // Every other driver who saw the request needs to know it's gone —
-    // still a broadcast (no per-driver targeting list retained past the
-    // original request), which is fine since it's a small "remove this from
-    // your incoming list" signal, not the fare/PII-bearing ride payload.
+    // Every other driver who saw the request needs to drop it. This carries
+    // only the id, not the trip.
     this.rideGateway.server.emit('rideUnavailable', { rideId });
+    return RideService.forDriver(ride);
+  }
 
-    return ride;
+  @Post('driver/arrive/:rideId')
+  async arriveRide(@Request() req: any, @Param('rideId') rideId: string) {
+    const ride = await this.rideService.arriveRide(req.user.userId, rideId);
+    this.rideGateway.broadcastToUser(ride.riderId, 'driverArrived', ride);
+    return RideService.forDriver(ride);
   }
 
   @Post('driver/start/:rideId')
-  async startRide(@Request() req: any, @Param('rideId') rideId: string) {
-    const ride = await this.rideService.startRide(req.user.userId, rideId);
+  async startRide(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { pin?: string }) {
+    const ride = await this.rideService.startRide(req.user.userId, rideId, body?.pin);
     this.rideGateway.broadcastToUser(ride.riderId, 'rideStarted', ride);
-    this.rideGateway.broadcastToRide(rideId, 'rideStarted', ride);
-    return ride;
+    return RideService.forDriver(ride);
   }
 
   @Post('driver/complete/:rideId')
   async completeRide(@Request() req: any, @Param('rideId') rideId: string) {
-    const ride = await this.rideService.completeRide(req.user.userId, rideId);
-
-    this.rideGateway.broadcastToUser(ride.riderId, 'rideCompleted', ride);
-    this.rideGateway.broadcastToRide(rideId, 'rideCompleted', ride);
-
-    return ride;
+    const receipt = await this.rideService.completeRide(req.user.userId, rideId);
+    this.rideGateway.broadcastToUser(receipt.riderId, 'rideCompleted', receipt);
+    return receipt;
   }
 
   @Post('rider/cancel/:rideId')
-  async cancelRideAsRider(@Request() req: any, @Param('rideId') rideId: string) {
-    const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'RIDER');
-    if (ride.driverId) this.rideGateway.broadcastToUser(ride.driverId, 'rideCancelled', ride);
-    this.rideGateway.broadcastToRide(rideId, 'rideCancelled', ride);
+  async cancelRideAsRider(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { reason?: string }) {
+    const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'RIDER', body?.reason);
+    if (ride.driverId) this.rideGateway.broadcastToUser(ride.driverId, 'rideCancelled', RideService.forDriver(ride));
     this.rideGateway.server.emit('rideUnavailable', { rideId });
     return ride;
   }
 
   @Post('driver/cancel/:rideId')
-  async cancelRideAsDriver(@Request() req: any, @Param('rideId') rideId: string) {
-    const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'DRIVER');
+  async cancelRideAsDriver(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { reason?: string }) {
+    const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'DRIVER', body?.reason);
     this.rideGateway.broadcastToUser(ride.riderId, 'rideCancelled', ride);
-    this.rideGateway.broadcastToRide(rideId, 'rideCancelled', ride);
-    return ride;
+    return RideService.forDriver(ride);
   }
 
   @Post('rider/rate/:rideId')
-  async rateDriver(
+  rateDriver(
     @Request() req: any,
     @Param('rideId') rideId: string,
-    @Body() body: { rating: number },
+    @Body() body: { rating: number; compliments?: string[] },
   ) {
-    return this.rideService.rateDriver(req.user.userId, rideId, body.rating);
+    return this.rideService.rateDriver(req.user.userId, rideId, body.rating, body.compliments);
+  }
+
+  @Post('rider/tip/:rideId')
+  async tipDriver(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { amount: number }) {
+    const receipt = await this.rideService.tipDriver(req.user.userId, rideId, Number(body.amount));
+    if (receipt.driverId) this.rideGateway.broadcastToUser(receipt.driverId, 'rideTipped', { id: rideId, tip: receipt.tip });
+    return receipt;
+  }
+
+  @Get('history')
+  getHistory(@Request() req: any, @Query('role') role?: string) {
+    return this.rideService.getHistory(req.user.userId, role === 'driver' ? 'driver' : 'rider');
+  }
+
+  @Get('places')
+  listPlaces(@Request() req: any) {
+    return this.rideService.listPlaces(req.user.userId);
+  }
+
+  @Post('places')
+  savePlace(@Request() req: any, @Body() body: any) {
+    return this.rideService.savePlace(req.user.userId, body);
+  }
+
+  @Delete('places/:id')
+  removePlace(@Request() req: any, @Param('id') id: string) {
+    return this.rideService.removePlace(req.user.userId, id);
   }
 
   @Get('driver/active-ride')
-  async getActiveRidesForDriver(@Request() req: any) {
+  getActiveRidesForDriver(@Request() req: any) {
     return this.rideService.getActiveRidesForDriver(req.user.userId);
   }
 
   @Get('rider/active-ride')
-  async getActiveRideForRider(@Request() req: any) {
+  getActiveRideForRider(@Request() req: any) {
     return this.rideService.getActiveRideForRider(req.user.userId);
   }
 }

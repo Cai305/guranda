@@ -1574,6 +1574,8 @@ model DriverProfile {
   vehicleMake  String?
   vehicleModel String?
   vehiclePlate String?
+  vehicleColor String?
+  vehicleClass String   @default("GO") // GO | COMFORT | XL
   rating       Float    @default(5.0)
   totalRides   Int      @default(0)
   createdAt    DateTime @default(now())
@@ -1598,8 +1600,33 @@ model Ride {
   fareHoldId     String? // WalletHold id — set on accept, cleared (captured/released) on completion/cancellation
   cancelledBy    String? // "RIDER" | "DRIVER"
   riderRating    Int? // 1-5, set once by rateDriver
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  rideClass      String    @default("GO")
+  pin            String? // the rider reads this to the driver to start the trip
+  acceptedAt     DateTime?
+  arrivedAt      DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  tip            Float     @default(0)
+  compliments    String[]  @default([])
+  cancelReason   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([riderId, createdAt])
+  @@index([driverId, createdAt])
+}
+
+model SavedPlace {
+  id        String   @id @default(uuid())
+  userId    String
+  label     String // "home", "work", or a name the person typed
+  address   String
+  lat       Float
+  lng       Float
+  createdAt DateTime @default(now())
+
+  @@unique([userId, label])
 }
 
 // ── Discover / Video ──────────────────────────────────────────────────────────

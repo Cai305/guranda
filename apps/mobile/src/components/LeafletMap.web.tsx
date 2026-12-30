@@ -154,13 +154,17 @@ export default function LeafletMap({
       zoomControl: true,
     });
 
-    // Dark CartoDB tiles — free, no API key
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-      { maxZoom: 20 }
-    ).addTo(map);
+    // OpenStreetMap tiles, darkened in the browser. (CARTO's free tiles now
+    // answer "API key required".)
+    if (!document.getElementById('leaflet-dark-css')) {
+      const style = document.createElement('style');
+      style.id = 'leaflet-dark-css';
+      style.textContent = '.leaflet-dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }';
+      document.head.appendChild(style);
+    }
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'leaflet-dark-tiles' }).addTo(map);
 
-    L.control.attribution({ prefix: '© OSM & CARTO' }).addTo(map);
+    L.control.attribution({ prefix: '© OpenStreetMap contributors' }).addTo(map);
 
     if (onMapTap) {
       map.on('click', (e: any) =>

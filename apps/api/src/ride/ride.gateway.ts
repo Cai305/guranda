@@ -5,65 +5,72 @@ import {
   OnGatewayConnection,
   OnGatewayDisconnect,
 } from '@nestjs/websockets';
+import { OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../auth/jwt-secret';
 import { RideService } from './ride.service';
 
 const LOBBY_ROOM = 'ride_lobby';
+const EXPIRY_SWEEP_MS = 15_000;
 
 @WebSocketGateway({
   cors: { origin: '*' },
   namespace: '/ride',
 })
-export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy {
   @WebSocketServer()
   server: Server;
 
+  private sweep?: ReturnType<typeof setInterval>;
+
   constructor(private rideService: RideService) {}
 
-  /**
-   * On connect the client sends its JWT as `query.userId`.
-   * We decode it to get the real userId and join the socket to that room,
-   * so controller calls like `server.to(userId).emit(...)` work correctly.
-   */
-  handleConnection(client: Socket) {
-    const token = client.handshake.query.userId as string;
-    if (!token) return;
+  onModuleInit() {
+    this.sweep = setInterval(() => void this.closeStaleRequests(), EXPIRY_SWEEP_MS);
+  }
 
+  onModuleDestroy() {
+    if (this.sweep) clearInterval(this.sweep);
+  }
+
+  private async closeStaleRequests() {
     try {
-      const decoded = jwt.verify(token, JWT_SECRET) as any;
-      const userId = decoded.userId || decoded.sub;
-      if (userId) {
-        client.join(userId);
-        // Also store the userId on the socket for later reference
-        (client as any).userId = userId;
-        console.log(
-          `RideGateway connected: socket=${client.id} user=${userId}`,
-        );
+      for (const ride of await this.rideService.expireStale()) {
+        this.broadcastToUser(ride.riderId, 'rideCancelled', {
+          id: ride.id,
+          cancelledBy: 'SYSTEM',
+          cancelReason: 'No driver accepted in time',
+        });
+        this.server.emit('rideUnavailable', { rideId: ride.id });
       }
-    } catch {
-      // If token is not a valid JWT, fall back to using it as a literal room name
-      // (preserves backwards compat for dev/test)
-      client.join(token);
-      console.log(
-        `RideGateway connected (raw token room): socket=${client.id}`,
-      );
+    } catch (e) {
+      console.warn('RideGateway: could not close stale requests', (e as Error).message);
     }
   }
 
-  handleDisconnect(client: Socket) {
-    console.log(`RideGateway disconnected: ${client.id}`);
+  /**
+   * On connect the client sends its JWT as `auth.token` (older app builds use
+   * `query.userId`). Only a valid token puts the socket in a user's room —
+   * anything else is disconnected, so nobody can listen in by naming someone
+   * else's id.
+   */
+  handleConnection(client: Socket) {
+    const token = (client.handshake.auth?.token ?? client.handshake.query.userId) as string;
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET) as any;
+      const userId = decoded.userId || decoded.sub;
+      if (!userId) throw new Error('no user in token');
+      client.data.userId = userId;
+      client.join(userId);
+    } catch {
+      client.disconnect(true);
+    }
   }
 
-  // ── Broadcast helpers — called from RideController/RideService after a DB
-  // write, matching LiveGateway's convention (broadcastToRoom + typed
-  // wrappers), instead of controllers reaching into `server.to().emit()`
-  // directly the way this file used to. ──────────────────────────────────
+  handleDisconnect(_client: Socket) {}
 
-  broadcastToRide(rideId: string, event: string, payload: any) {
-    this.server.to(`ride_${rideId}`).emit(event, payload);
-  }
+  // ── Broadcast helpers — called from RideController after a DB write ──────
 
   broadcastToUser(userId: string, event: string, payload: any) {
     this.server.to(userId).emit(event, payload);
@@ -89,55 +96,54 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect {
     client.leave(LOBBY_ROOM);
   }
 
+  /** The caller's part in a trip, remembered per socket so location pings don't hit the database each time. */
+  private async roleOn(client: Socket, rideId: string) {
+    const userId = client.data.userId as string | undefined;
+    if (!userId || typeof rideId !== 'string') return null;
+    const roles: Map<string, 'rider' | 'driver'> = (client.data.roles ??= new Map());
+    const known = roles.get(rideId);
+    if (known) return known;
+    const role = await this.rideService.roleOnRide(userId, rideId);
+    if (role) roles.set(rideId, role);
+    return role;
+  }
+
   @SubscribeMessage('updateLocation')
-  handleLocationUpdate(
-    _client: Socket,
-    payload: { lat: number; lng: number; rideId?: string },
-  ) {
-    if (payload.rideId) {
-      this.server
-        .to(`ride_${payload.rideId}`)
-        .emit('driverLocationUpdated', payload);
+  async handleLocationUpdate(client: Socket, payload: { lat: number; lng: number; rideId?: string }) {
+    if (payload?.rideId && (await this.roleOn(client, payload.rideId)) === 'driver') {
+      this.server.to(`ride_${payload.rideId}`).emit('driverLocationUpdated', payload);
     }
   }
 
   /**
-   * Continuous driver-location relay, independent of any active ride —
-   * persists to DriverProfile (so getNearbyOnlineDrivers stays fresh for
-   * matching) and, when idle (no rideId), rebroadcasts to the lobby so
-   * riders' maps update live. Distinct from `updateLocation` above, which
-   * only relays over the ride room without persisting.
+   * Continuous driver-location relay: persists to DriverProfile (so matching
+   * stays fresh) and either sends it to the rider of the current trip or, when
+   * idle, to the lobby so riders' maps update live.
    */
   @SubscribeMessage('updateDriverLocation')
   async handleDriverLocationUpdate(
     client: Socket,
-    payload: { lat: number; lng: number; rideId?: string },
+    payload: { lat: number; lng: number; heading?: number | null; rideId?: string },
   ) {
-    const userId = (client as any).userId;
-    if (!userId) return;
+    const userId = client.data.userId as string | undefined;
+    if (!userId || !Number.isFinite(payload?.lat) || !Number.isFinite(payload?.lng)) return;
 
-    await this.rideService.updateDriverLocation(userId, payload.lat, payload.lng);
+    const profile = await this.rideService.updateDriverLocation(userId, payload.lat, payload.lng);
+    const position = { lat: payload.lat, lng: payload.lng, heading: payload.heading ?? null };
 
     if (payload.rideId) {
-      this.server
-        .to(`ride_${payload.rideId}`)
-        .emit('driverLocationUpdated', { lat: payload.lat, lng: payload.lng });
-    } else {
-      this.broadcastLobbyUpdate({
-        userId,
-        lat: payload.lat,
-        lng: payload.lng,
-      });
+      if ((await this.roleOn(client, payload.rideId)) === 'driver') {
+        this.server.to(`ride_${payload.rideId}`).emit('driverLocationUpdated', position);
+      }
+    } else if (profile.isOnline) {
+      this.broadcastLobbyUpdate({ userId, ...position, vehicleClass: profile.vehicleClass });
     }
   }
 
   /** Symmetric to driver location relay, for the driver to see the rider's live position mid-ride. */
   @SubscribeMessage('updateRiderLocation')
-  handleRiderLocationUpdate(
-    _client: Socket,
-    payload: { lat: number; lng: number; rideId: string },
-  ) {
-    if (payload.rideId) {
+  async handleRiderLocationUpdate(client: Socket, payload: { lat: number; lng: number; rideId: string }) {
+    if (payload?.rideId && (await this.roleOn(client, payload.rideId)) === 'rider') {
       this.server
         .to(`ride_${payload.rideId}`)
         .emit('riderLocationUpdated', { lat: payload.lat, lng: payload.lng });
@@ -145,8 +151,8 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('joinRideRoom')
-  handleJoinRideRoom(client: Socket, rideId: string) {
-    client.join(`ride_${rideId}`);
+  async handleJoinRideRoom(client: Socket, rideId: string) {
+    if (await this.roleOn(client, rideId)) client.join(`ride_${rideId}`);
   }
 
   @SubscribeMessage('joinOrderRoom')

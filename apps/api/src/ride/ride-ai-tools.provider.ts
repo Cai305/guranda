@@ -31,6 +31,11 @@ export class RideAiToolsProvider implements OnModuleInit {
                 type: 'string',
                 description: 'Where the user is going',
               },
+              rideClass: {
+                type: 'string',
+                enum: ['GO', 'COMFORT', 'XL'],
+                description: 'Type of car. GO unless the user asks for comfort or needs room for more than four.',
+              },
             },
             required: ['pickupAddress', 'dropoffAddress'],
           },
@@ -61,10 +66,11 @@ export class RideAiToolsProvider implements OnModuleInit {
               dropoffLat: dropoff.lat,
               dropoffLng: dropoff.lng,
               dropoffAddress: input.dropoffAddress,
+              rideClass: input.rideClass,
             });
             // Without this, drivers would never hear about an AI-booked
             // ride — only RideController's REST path used to broadcast.
-            this.rideGateway.notifyDrivers(matchedDriverIds, 'rideRequested', ride);
+            this.rideGateway.notifyDrivers(matchedDriverIds, 'rideRequested', RideService.forDriver(ride));
             return ride;
           },
           describeAction: (input) =>

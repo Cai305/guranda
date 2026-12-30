@@ -48,7 +48,9 @@ class RideSocketService {
     this.connectPromise = new Promise<Socket | null>((resolve) => {
       try {
         this.socket = io(`${API_BASE_URL}/ride`, {
-          query: { userId: token },
+          // `auth` travels with this namespace. A `query` is dropped when the
+          // connection is shared with the app's other sockets.
+          auth: { token },
           transports: ['websocket', 'polling'],
         });
 

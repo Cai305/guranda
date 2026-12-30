@@ -22,7 +22,7 @@ function shorten(displayName: string): string {
  * Forward geocode: convert a text query into a list of coordinate suggestions.
  * Returns [] if the query is too short or the request fails.
  */
-export async function searchAddress(query: string): Promise<GeocodeSuggestion[]> {
+export async function searchAddress(query: string, near?: { lat: number; lng: number } | null): Promise<GeocodeSuggestion[]> {
   if (!query || query.trim().length < 3) return [];
   try {
     const params = new URLSearchParams({
@@ -32,6 +32,8 @@ export async function searchAddress(query: string): Promise<GeocodeSuggestion[]>
       'accept-language': 'en',
       addressdetails: '1',
     });
+    // Prefer results around the person without excluding places further away.
+    if (near) params.set('viewbox', `${near.lng - 0.4},${near.lat + 0.4},${near.lng + 0.4},${near.lat - 0.4}`);
     const res = await fetch(
       `https://nominatim.openstreetmap.org/search?${params}`,
       { headers: { 'User-Agent': 'Guranda-App/1.0 (ride-sharing)' } }
