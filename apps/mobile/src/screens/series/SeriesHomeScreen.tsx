@@ -18,7 +18,8 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 const LOADERS: Record<Tab, () => Promise<SeriesCard[]>> = { discover: getDiscoverSeries, following: getFollowingSeries, mine: getMySeries };
 
-export default function SeriesHomeScreen({ navigation, route }: any) {
+/** `embedded`: shown inside Explore, under its tabs, so without its own header. */
+export default function SeriesHomeScreen({ navigation, route, embedded = false }: any) {
   const { theme } = useTheme();
   const { COLORS } = theme;
   const [tab, setTab] = useState<Tab>(route?.params?.tab ?? 'discover');
@@ -46,20 +47,23 @@ export default function SeriesHomeScreen({ navigation, route }: any) {
     mine: { title: 'Start your first series', text: 'Group related videos and posts into a series people can follow, or a collection that grows on its own.' },
   };
 
+  const newButton = (
+    <TouchableOpacity
+      onPress={() => navigation.navigate('SeriesEdit')}
+      accessibilityLabel="Create a series"
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.primary, borderRadius: 999, paddingHorizontal: 14, height: 38 }}
+    >
+      <Ionicons name="add" size={18} color="#fff" />
+      <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>{embedded ? 'New series' : 'New'}</Text>
+    </TouchableOpacity>
+  );
+
   return (
     <ScreenShell
-      title="Series"
-      onBack={() => navigation.goBack()}
-      right={(
-        <TouchableOpacity
-          onPress={() => navigation.navigate('SeriesEdit')}
-          accessibilityLabel="Create a series"
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.primary, borderRadius: 999, paddingHorizontal: 14, height: 38 }}
-        >
-          <Ionicons name="add" size={18} color="#fff" />
-          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>New</Text>
-        </TouchableOpacity>
-      )}
+      title={embedded ? undefined : 'Series'}
+      onBack={embedded ? undefined : () => navigation.goBack()}
+      edges={embedded ? [] : undefined}
+      right={newButton}
     >
       <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 10 }}>
         {TABS.map((t) => (
@@ -81,7 +85,7 @@ export default function SeriesHomeScreen({ navigation, route }: any) {
         <FlatList
           data={rows}
           keyExtractor={(s) => s.id}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 12, flexGrow: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: embedded ? 120 : 40, gap: 12, flexGrow: 1 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(tab); setRefreshing(false); }} tintColor={COLORS.primary} />}
           renderItem={({ item }) => <SeriesRow s={item} onPress={() => navigation.navigate('SeriesDetail', { seriesId: item.id })} />}
           ListHeaderComponent={error ? <Text style={{ color: '#f87171', marginBottom: 6 }}>{error}</Text> : null}
@@ -94,6 +98,9 @@ export default function SeriesHomeScreen({ navigation, route }: any) {
             </View>
           )}
         />
+      )}
+      {embedded && !!rows?.length && (
+        <View style={{ position: 'absolute', right: 16, bottom: 104 }}>{newButton}</View>
       )}
     </ScreenShell>
   );

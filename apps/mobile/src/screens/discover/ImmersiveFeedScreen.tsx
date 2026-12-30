@@ -284,13 +284,19 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
     p.timeUpdateEventInterval = 1; // needed for VideoGestureOverlay's scrub bar — see its comment
   });
   const [sourceReady, setSourceReady] = useState(false);
+  // A file that is missing or can't be decoded says so instead of staying black.
+  const [failed, setFailed] = useState(false);
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status === 'error') setFailed(true);
+    else if (status === 'readyToPlay') setFailed(false);
+  });
 
   useEffect(() => {
     if (!detail?.url) return;
     let cancelled = false;
     player.replaceAsync(resolveUrl(detail.url))
       .then(() => { if (!cancelled) setSourceReady(true); })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail?.url]);
@@ -446,15 +452,22 @@ function VideoFeedItem({ video, isActive, muted, onToggleMute, navigation }: {
         onFullscreenEnter={() => setIsFullscreen(true)}
         onFullscreenExit={() => setIsFullscreen(false)}
       />
-      {!sourceReady ? (
+      {!sourceReady || failed ? (
         <View style={styles.fill} pointerEvents="none">
-          {video.thumbnailUrl ? <Image source={{ uri: video.thumbnailUrl }} style={styles.fill} resizeMode="cover" /> : null}
+          {video.thumbnailUrl ? <Image source={{ uri: resolveUrl(video.thumbnailUrl) }} style={styles.fill} resizeMode="cover" /> : null}
           <View style={[styles.fill, styles.loadingScrim]}>
-            <ActivityIndicator color="#fff" size="large" />
+            {failed ? (
+              <>
+                <Ionicons name="videocam-off-outline" size={44} color="#fff" />
+                <Text style={[styles.caption, { marginTop: 10, textAlign: 'center' }]}>This video can't be played.{'\n'}Swipe for the next one.</Text>
+              </>
+            ) : (
+              <ActivityIndicator color="#fff" size="large" />
+            )}
           </View>
         </View>
       ) : null}
-      {sourceReady ? (
+      {sourceReady && !failed ? (
         <VideoGestureOverlay player={player} onQuickTap={togglePlayPause} bottomOffset={96 + bottomInset} />
       ) : null}
 
@@ -629,6 +642,13 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
   const [bookmarked, setBookmarked] = useState(!!post.isBookmarkedByMe);
   const commentCount = post.comments?.length ?? 0;
   const viewedRef = useRef(false);
+  const [followed, setFollowed] = useState(!!post.author?.isFollowedByMe);
+  const follow = async () => {
+    setFollowed(true);
+    const res = await fetchApi(`/users/${post.authorId}/follow`, { method: 'POST' }).catch(() => null);
+    if (!res?.ok) setFollowed(false);
+  };
+  const openAuthor = () => navigation.navigate('UserProfile', { userId: post.authorId, username: post.author?.username, avatarUrl: post.author?.avatarUrl });
 
   useEffect(() => {
     if (isActive && !viewedRef.current) {
@@ -718,13 +738,18 @@ function PostFeedItem({ post, isActive, navigation }: { post: PostDto; isActive:
 
       <View style={styles.railWrap}>
         <View style={{ alignItems: 'center' }}>
-          <View style={styles.railAvatar}>
+          <TouchableOpacity style={styles.railAvatar} onPress={openAuthor} accessibilityLabel={`Open ${displayName}'s profile`}>
             {post.author?.avatarUrl ? (
               <Image source={{ uri: post.author.avatarUrl }} style={styles.railAvatarImg} />
             ) : (
               <Text style={styles.railAvatarText}>{displayName.charAt(0).toUpperCase()}</Text>
             )}
-          </View>
+            {post.authorId !== user?.userId && !followed && (
+              <TouchableOpacity style={styles.subscribeDot} onPress={follow} hitSlop={8} accessibilityLabel={`Follow ${displayName}`}>
+                <Ionicons name="add" size={14} color="#fff" />
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
         </View>
 
         <TouchableOpacity style={styles.railBtn} onPress={toggleLike}>
@@ -1195,6 +1220,8 @@ function sharedFeedStyles(TYPOGRAPHY: any) {
 // data/exploreStream.ts) — so it never dead-ends and never diverges from
 // what "All" would show.
 export interface FeedViewProps {
+  /** Kept mounted but hidden: nothing should play. */
+  paused?: boolean;
   navigation: any;
   /** What to show first; the feed keeps itself topped up unless 'finite'. */
   items?: StreamItem[];
@@ -1214,7 +1241,7 @@ export default function ImmersiveFeedScreen({ navigation, route }: any) {
   return <FeedView navigation={navigation} items={prm.items} initialKey={prm.initialKey} finite={!!prm.finite} forYou={!!prm.forYou} />;
 }
 
-export function FeedView({ navigation, items: seedItems, initialKey, embedded = false, finite = false, forYou = false, topInset = 0 }: FeedViewProps) {
+export function FeedView({ navigation, items: seedItems, initialKey, embedded = false, finite = false, forYou = false, topInset = 0, paused = false }: FeedViewProps) {
   const initialItems: StreamItem[] = seedItems ?? [];
   const discoverableApps = useEffectiveModules().filter((m) => m.status === 'installable');
 
@@ -1386,7 +1413,7 @@ export function FeedView({ navigation, items: seedItems, initialKey, embedded = 
 
   // Only the page in front of the person plays, and nothing plays while the
   // feed sits behind another screen or tab.
-  const focused = useIsFocused();
+  const focused = useIsFocused() && !paused;
 
   // Page size: the whole window as its own screen, or exactly the box the
   // Explore tab gives it (above the tab bar) when embedded.

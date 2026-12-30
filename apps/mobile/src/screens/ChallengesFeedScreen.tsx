@@ -383,7 +383,8 @@ function VoteSheet({ entry, onClose, onVoted }: { entry: FeedEntry | null; onClo
   );
 }
 
-export default function ChallengesFeedScreen({ navigation }: any) {
+/** `embedded`: shown inside Explore, under its tabs, so without its own header. */
+export default function ChallengesFeedScreen({ navigation, embedded = false, onPickChallenge }: any) {
   const { user } = useAuth();
   const { theme } = useTheme();
   const { COLORS, RADIUS, SPACING } = theme;
@@ -453,9 +454,9 @@ export default function ChallengesFeedScreen({ navigation }: any) {
     setEntries((prev) => prev.map((e) => e.id === entryId ? { ...e, myVote: value } : e));
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={['top']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }} edges={embedded ? [] : ['top']}>
       <View style={{ paddingHorizontal: SPACING.lg, paddingTop: 8, paddingBottom: 4 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, display: embedded ? 'none' : 'flex' }}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={{ padding: 4 }}>
             <Ionicons name="arrow-back" size={22} color={COLORS.text} />
           </TouchableOpacity>
@@ -496,6 +497,11 @@ export default function ChallengesFeedScreen({ navigation }: any) {
           <Ionicons name="videocam-outline" size={52} color={COLORS.textMuted} />
           <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700' }}>{search ? 'No results found' : 'No entries yet'}</Text>
           <Text style={{ color: COLORS.textMuted, fontSize: 13, textAlign: 'center', paddingHorizontal: 32 }}>{search ? 'Try a different search or filter' : 'Be the first to submit a challenge entry'}</Text>
+          {!search && !!onPickChallenge && (
+            <TouchableOpacity onPress={onPickChallenge} style={{ backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, paddingHorizontal: 22, paddingVertical: 11, marginTop: 6 }}>
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Pick a challenge</Text>
+            </TouchableOpacity>
+          )}
         </View>
       ) : (
         <FlatList

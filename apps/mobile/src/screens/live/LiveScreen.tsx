@@ -20,7 +20,8 @@ import { useThemedStyles } from '../../theme/useThemedStyles';
 // the category rail below opens the rich, per-category page.
 // Real rooms currently being broadcast (fetched from the backend)
 // are merged in ahead of the illustrative mock catalog.
-export default function LiveScreen({ navigation }: any) {
+/** `embedded`: shown inside Explore, under its tabs, so without its own header. */
+export default function LiveScreen({ navigation, embedded = false }: any) {
   const { theme } = useTheme();
   const { COLORS, TYPOGRAPHY, GRADIENTS } = theme;
   const styles = useThemedStyles(({ COLORS, TYPOGRAPHY, RADIUS, SPACING }) => ({
@@ -145,21 +146,25 @@ export default function LiveScreen({ navigation }: any) {
   const openStream = (stream: LiveStream) => enterLiveStream(stream, user?.userId, navigation, streams);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
+    <SafeAreaView style={styles.container} edges={embedded ? [] : ['top']}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: embedded ? 120 : 40 }}>
         {/* Header */}
-        <View style={styles.header}>
-          <SessionHeaderActions
-            navigation={navigation}
-            session={{
-              id: 'live',
-              label: 'Live',
-              icon: 'radio',
-              gradient: GRADIENTS.crimson,
-              route: { name: 'Live' },
-            }}
-          />
-          <Text style={TYPOGRAPHY.h2}>Live</Text>
+        <View style={[styles.header, embedded && { justifyContent: 'flex-end' }]}>
+          {!embedded && (
+            <>
+              <SessionHeaderActions
+                navigation={navigation}
+                session={{
+                  id: 'live',
+                  label: 'Live',
+                  icon: 'radio',
+                  gradient: GRADIENTS.crimson,
+                  route: { name: 'Live' },
+                }}
+              />
+              <Text style={TYPOGRAPHY.h2}>Live</Text>
+            </>
+          )}
           <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.navigate('GoLive')}>
             <LinearGradient colors={GRADIENTS.live} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.goLiveBtn}>
               <Ionicons name="radio" size={14} color="#FFF" />
