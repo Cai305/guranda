@@ -184,6 +184,10 @@ export class AgentRuntimeService {
     }));
     if (surface === 'orb') runtimeTools.push(ANSWER_CARD_DEFINITION);
     system += `\n${surface === 'orb' ? ANSWER_CARD_PROMPT : CHAT_REPLY_PROMPT}`;
+    // Without this the assistant says rides "aren't connected", which isn't so.
+    if (!grantedKeys.includes('ride.book')) {
+      system += `\nBooking a ride, or asking someone to book one, is switched off for you. If the user wants either, say they can switch it on in AI settings under access, or do it themselves in Ride.`;
+    }
 
     // Persist the real new user message for this turn (not synthetic
     // onboarding instructions, not the tool_result echoes used internally)

@@ -7,9 +7,10 @@ import { useRidePalette } from './ride/rideUi';
 import RiderView from './ride/RiderView';
 import DriverView from './ride/DriverView';
 import { getJson } from './ride/useRiderTrip';
+import { rideLink } from './ride/rideLinks';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
-export default function RideScreen({ navigation }: any) {
+export default function RideScreen({ navigation, route }: any) {
   const { theme } = useTheme();
   const { GRADIENTS } = theme;
   const palette = useRidePalette();
@@ -52,8 +53,13 @@ export default function RideScreen({ navigation }: any) {
     },
   }));
 
+  // A chat or notification can open this screen with a trip partly filled in.
+  const link = rideLink(route?.params?.at);
+  useEffect(() => { if (link?.at) setMode('rider'); }, [link?.at]);
+
   // Someone part-way through a driving trip lands back on it.
   useEffect(() => {
+    if (link?.at) return;
     getJson('/ride/driver/active-ride').then((trip) => { if (trip) setMode('driver'); }).catch(() => {});
   }, []);
 
@@ -62,7 +68,7 @@ export default function RideScreen({ navigation }: any) {
       {/* Full Screen View for Rider or Driver */}
       <View style={StyleSheet.absoluteFill}>
         {mode === 'rider' ? (
-          <RiderView navigation={navigation} />
+          <RiderView navigation={navigation} link={link} />
         ) : (
           <DriverView navigation={navigation} />
         )}

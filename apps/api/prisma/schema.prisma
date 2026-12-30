@@ -104,6 +104,7 @@ model User {
   driverProfile                DriverProfile?
   ridesAsRider                 Ride[]                     @relation("ridesAsRider")
   ridesAsDriver                Ride[]                     @relation("ridesAsDriver")
+  ridesAsPassenger             Ride[]                     @relation("ridesAsPassenger")
   eatStores                    EatStore[]                 @relation("eatStores")
   eatOrders                    EatOrder[]                 @relation("eatOrders")
   videos                       Video[]                    @relation("videosUploaded")
@@ -1600,8 +1601,11 @@ model Ride {
   fareHoldId     String? // WalletHold id — set on accept, cleared (captured/released) on completion/cancellation
   cancelledBy    String? // "RIDER" | "DRIVER"
   riderRating    Int? // 1-5, set once by rateDriver
+  // Set when someone else booked it: riderId pays, passengerId travels.
+  passengerId    String?
+  passenger      User?     @relation("ridesAsPassenger", fields: [passengerId], references: [id])
   rideClass      String    @default("GO")
-  pin            String? // the rider reads this to the driver to start the trip
+  pin            String? // whoever is travelling reads this to the driver to start the trip
   acceptedAt     DateTime?
   arrivedAt      DateTime?
   startedAt      DateTime?
@@ -1615,6 +1619,28 @@ model Ride {
   @@index([status, createdAt])
   @@index([riderId, createdAt])
   @@index([driverId, createdAt])
+  @@index([passengerId, createdAt])
+}
+
+// "Please book me a ride": askedId books and pays, askerId travels.
+model RideAsk {
+  id             String    @id @default(uuid())
+  askerId        String
+  askedId        String
+  pickupLat      Float
+  pickupLng      Float
+  pickupAddress  String
+  dropoffLat     Float
+  dropoffLng     Float
+  dropoffAddress String
+  rideClass      String    @default("GO")
+  status         String    @default("PENDING") // PENDING | BOOKED | DECLINED | CANCELLED | EXPIRED
+  rideId         String?
+  createdAt      DateTime  @default(now())
+  respondedAt    DateTime?
+
+  @@index([askedId, status])
+  @@index([askerId, status])
 }
 
 model SavedPlace {

@@ -261,7 +261,7 @@ export default function DriverView({ navigation }: { navigation?: any }) {
   const riderName = personName(rider, 'Rider');
   const messageRider = async () => {
     if (!navigation || !rider?.id) return;
-    const { ok, data } = await postJson('/chats', { targetUserId: rider.id });
+    const { ok, data } = await postJson('/chats/direct', { targetUserId: rider.id });
     if (!ok) { setNotice('Could not open the chat.'); return; }
     navigation.navigate('Chat', {
       screen: 'ChatRoom',
@@ -336,7 +336,11 @@ export default function DriverView({ navigation }: { navigation?: any }) {
         </View>
         <RoundIcon icon="close" label="Decline" onPress={() => pass(request.id)} />
       </View>
-      <ListRow icon="person" title={personName(request.rider, 'Rider')} sub={pickupAway != null ? `${kmText(pickupAway)} to pickup` : undefined} />
+      <ListRow
+        icon="person"
+        title={personName(request.rider, 'Rider')}
+        sub={[pickupAway != null ? `${kmText(pickupAway)} to pickup` : null, request.bookedBy ? `booked by ${personName(request.bookedBy, 'someone else')}` : null].filter(Boolean).join(' · ') || undefined}
+      />
       <ListRow icon="location" title={request.pickupAddress} sub="Pickup" />
       <ListRow icon="flag" title={request.dropoffAddress} sub="Drop-off" />
       <BigButton label="Accept" tone="go" busy={busy} onPress={() => accept(request.id)} style={{ marginTop: 14 }} />
@@ -360,6 +364,7 @@ export default function DriverView({ navigation }: { navigation?: any }) {
         <View style={{ flex: 1 }}>
           <Text style={s.title} numberOfLines={1}>{riderName}</Text>
           <Text style={s.sub}>{money(ride.fare)} · {RIDE_CLASS_NAMES[(ride.rideClass as RideClassId) ?? 'GO']}</Text>
+          {!!ride.bookedBy && <Text style={s.sub} numberOfLines={1}>Booked by {personName(ride.bookedBy, 'someone else')}</Text>}
         </View>
         {stage !== 'arrived' && target && (
           <ActionButton icon="navigate" label="Navigate" tint={p.accent} onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${target.lat},${target.lng}`)} />

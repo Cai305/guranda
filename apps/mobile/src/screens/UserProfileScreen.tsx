@@ -152,7 +152,7 @@ export default function UserProfileScreen({ route, navigation }: any) {
   const handleMessage = async () => {
     // Find or create a direct chat with this user then navigate
     try {
-      const res = await fetchApi('/chats', {
+      const res = await fetchApi('/chats/direct', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUserId: userId }),

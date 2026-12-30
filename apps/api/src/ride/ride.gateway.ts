@@ -37,7 +37,7 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect, On
   private async closeStaleRequests() {
     try {
       for (const ride of await this.rideService.expireStale()) {
-        this.broadcastToUser(ride.riderId, 'rideCancelled', {
+        this.tellRiders(ride, 'rideCancelled', {
           id: ride.id,
           cancelledBy: 'SYSTEM',
           cancelReason: 'No driver accepted in time',
@@ -76,6 +76,12 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect, On
     this.server.to(userId).emit(event, payload);
   }
 
+  /** Whoever paid for the trip and, if it is someone else, whoever is taking it. */
+  tellRiders(ride: { riderId: string; passengerId?: string | null }, event: string, payload: any) {
+    this.broadcastToUser(ride.riderId, event, payload);
+    if (ride.passengerId) this.broadcastToUser(ride.passengerId, event, payload);
+  }
+
   /** Targeted — only the matched nearby drivers hear about a new request, not every connected socket. */
   notifyDrivers(driverIds: string[], event: string, payload: any) {
     driverIds.forEach((id) => this.server.to(id).emit(event, payload));
@@ -100,7 +106,7 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect, On
   private async roleOn(client: Socket, rideId: string) {
     const userId = client.data.userId as string | undefined;
     if (!userId || typeof rideId !== 'string') return null;
-    const roles: Map<string, 'rider' | 'driver'> = (client.data.roles ??= new Map());
+    const roles: Map<string, 'rider' | 'driver' | 'booker'> = (client.data.roles ??= new Map());
     const known = roles.get(rideId);
     if (known) return known;
     const role = await this.rideService.roleOnRide(userId, rideId);
@@ -144,15 +150,18 @@ export class RideGateway implements OnGatewayConnection, OnGatewayDisconnect, On
   @SubscribeMessage('updateRiderLocation')
   async handleRiderLocationUpdate(client: Socket, payload: { lat: number; lng: number; rideId: string }) {
     if (payload?.rideId && (await this.roleOn(client, payload.rideId)) === 'rider') {
+      // To the driver only: whoever paid for the trip doesn't get to follow the passenger's phone.
       this.server
-        .to(`ride_${payload.rideId}`)
+        .to(`ride_${payload.rideId}_driver`)
         .emit('riderLocationUpdated', { lat: payload.lat, lng: payload.lng });
     }
   }
 
   @SubscribeMessage('joinRideRoom')
   async handleJoinRideRoom(client: Socket, rideId: string) {
-    if (await this.roleOn(client, rideId)) client.join(`ride_${rideId}`);
+    const role = await this.roleOn(client, rideId);
+    if (role) client.join(`ride_${rideId}`);
+    if (role === 'driver') client.join(`ride_${rideId}_driver`);
   }
 
   @SubscribeMessage('joinOrderRoom')

@@ -36,6 +36,8 @@ import ProfileMiniCard, { decodeProfileCard } from '../components/cards/ProfileM
 import FileMiniCard, { FileCardData, encodeFileCard, decodeFileCard } from '../components/cards/FileMiniCard';
 import MoneyMiniCard, { decodeMoneyCard } from '../components/cards/MoneyMiniCard';
 import PaymentRequestMiniCard, { decodePaymentRequestCard } from '../components/cards/PaymentRequestMiniCard';
+import RideChatCard, { decodeRideCard } from '../components/cards/RideChatCards';
+import { openRide } from './hub/ride/rideLinks';
 import MediaViewerModal from '../components/MediaViewerModal';
 import * as DocumentPicker from 'expo-document-picker';
 import ChatWallpaperPicker from '../components/chat/ChatWallpaperPicker';
@@ -122,6 +124,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   const [showProductPicker, setShowProductPicker] = useState(false);
   const [showEventPicker, setShowEventPicker]     = useState(false);
   const [showActionsTray, setShowActionsTray] = useState(false);
+  const [showRideSheet, setShowRideSheet] = useState(false);
   const [showWallpaperPicker, setShowWallpaperPicker] = useState(false);
   const [wallpaperUrl, setWallpaperUrl] = useState<string | null>(null);
   const [emojiBurst, setEmojiBurst] = useState<{ type: VemojiType; nonce: number } | null>(null);
@@ -206,18 +209,19 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
   useEffect(() => {
     // 1. Fetch historical messages
     setMessagesLoading(true);
-    fetchApi(`/chats/${roomId}/messages`, privacyRequest())
-      .then(async res => {
-        const data = await res.json();
-        // Locked from another device, or the unlock ran out: ask for the PIN.
-        if (res.status === 403 && data?.code === 'CHAT_LOCKED') await markProtected(roomId);
-        return data;
-      })
-      .then(data => {
-        if (Array.isArray(data)) setMessages(data);
-      })
-      .catch(console.error)
-      .finally(() => setMessagesLoading(false));
+    const showHistory = async (request: RequestInit) => {
+      const res = await fetchApi(`/chats/${roomId}/messages`, request);
+      const data = await res.json();
+      // Locked from another device, or the unlock ran out: ask for the PIN.
+      if (res.status === 403 && data?.code === 'CHAT_LOCKED') await markProtected(roomId);
+      if (Array.isArray(data)) setMessages(data);
+    };
+    const request: RequestInit = privacyRequest();
+    showHistory(request)
+      .finally(() => setMessagesLoading(false))
+      // That may have been the saved copy: ask again for anything that arrived since.
+      .then(() => showHistory({ ...request, headers: { ...request.headers, 'Cache-Control': 'no-cache' } }))
+      .catch(console.error);
 
     if (!socket) return;
 
@@ -851,6 +855,17 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       onPress: () => { closeOtherPickers(); setShowLocationSheet(true); },
     },
     {
+      key: 'ride',
+      label: 'Ride',
+      renderIcon: () => <Ionicons name="car-outline" size={30} color={COLORS.text} />,
+      // With one other person there's a choice of who rides and who pays.
+      onPress: () => {
+        closeOtherPickers();
+        if (roomType === 'DIRECT' && targetUserId && !sharedByUserId) setShowRideSheet(true);
+        else openRide(navigation, { intent: 'self' });
+      },
+    },
+    {
       key: 'contact',
       label: 'Contact',
       renderIcon: () => <Ionicons name="person-outline" size={30} color="#F59E0B" />,
@@ -1143,10 +1158,22 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     const fileCard = item.content?.includes('__fileCard') ? decodeFileCard(item.content) : null;
     const moneyCard = item.content?.includes('__moneyCard') ? decodeMoneyCard(item.content) : null;
     const paymentRequestCard = item.content?.includes('__paymentRequestCard') ? decodePaymentRequestCard(item.content) : null;
+    const rideCard = decodeRideCard(item.content, !!item.isAiGenerated);
 
     const replyPreviewText = item.replyTo
       ? (parseVemojiMessage(item.replyTo.content) ? '🔥 Vemoji' : (item.replyTo.content || (item.replyTo.mediaUrl ? '📎 Attachment' : '')))
       : '';
+
+    if (rideCard) {
+      return (
+        <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
+          <RideChatCard card={rideCard} navigation={navigation} />
+          <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
+            {formatClockTime(item.createdAt)}
+          </Text>
+        </View>
+      );
+    }
 
     if (locationCard) {
       return (
@@ -2109,6 +2136,33 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
                 ))}
               </View>
             </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <Modal visible={showRideSheet} transparent animationType="slide" onRequestClose={() => setShowRideSheet(false)}>
+        <TouchableOpacity style={styles.sheetOverlay} activeOpacity={1} onPress={() => setShowRideSheet(false)}>
+          <View style={styles.actionSheet}>
+            {([
+              { intent: 'self', icon: 'car-outline', label: 'Book a ride for me' },
+              { intent: 'for', icon: 'gift-outline', label: `Book a ride for ${roomName}` },
+              { intent: 'ask', icon: 'hand-left-outline', label: `Ask ${roomName} to book me a ride` },
+            ] as const).map((choice) => (
+              <TouchableOpacity
+                key={choice.intent}
+                style={styles.actionSheetItem}
+                onPress={() => {
+                  setShowRideSheet(false);
+                  openRide(navigation, {
+                    intent: choice.intent,
+                    person: choice.intent === 'self' ? undefined : { id: targetUserId, name: roomName },
+                  });
+                }}
+              >
+                <Ionicons name={choice.icon} size={20} color={COLORS.text} />
+                <Text style={styles.actionSheetItemText}>{choice.label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
         </TouchableOpacity>
       </Modal>

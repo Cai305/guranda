@@ -69,6 +69,8 @@ export function useRiderTrip(onNotice: (text: string) => void) {
         const mine = (r: any) => !rideRef.current || r.id === rideRef.current.id;
         const handlers: Record<string, (payload: any) => void> = {
           connect: () => { if (rideRef.current) rideSocket.joinRideRoom(rideRef.current.id); refresh(); },
+          // Someone else just booked this person a ride.
+          rideBooked: (r) => { if (!rideRef.current) adopt(r); },
           rideAccepted: adopt,
           driverArrived: adopt,
           rideStarted: adopt,

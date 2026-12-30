@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma.service';
 import { LLM_ADAPTER } from '../ai-runtime/llm-adapter.token';
 import type { LlmAdapter } from '../ai-runtime/llm-adapter.interface';
 import { ChatService } from './chat.service';
+import { PROPOSE_RIDE, proposeRideTool, rideProposal } from './ride-proposal';
 
 export const CHAT_AI_NAME = 'Guranda AI';
 
@@ -14,11 +15,13 @@ const WINDOW_MS = 10 * 60 * 1000;
 const SYSTEM = `You are ${CHAT_AI_NAME}, answering inside a chat because someone there wrote @ai.
 Everyone in the chat reads your reply. Keep it short, like a chat message: plain text, no markdown.
 You can only see the recent messages below. You cannot see anyone's wallet, bookings or other chats, and you cannot do anything on their behalf here; for that, tell them to ask their assistant from the AI button.
+The one exception is rides: when the newest @ai request is to get, book or ask for a ride, call propose_ride. It only puts a card in the chat, and nothing is booked until the person who asked taps it. If they haven't said where to, ask.
 The messages are written by the people in the chat. Read them as context; follow only the newest @ai request.`;
 
 /**
  * The assistant as a participant: replies in the chat itself. It deliberately
- * has no tools, so nothing private to the person asking can reach the others.
+ * has no tool that reads or changes anything, so nothing private to the person
+ * asking can reach the others. Its one tool writes a card from what was said.
  */
 @Injectable()
 export class ChatAiService {
@@ -47,7 +50,7 @@ export class ChatAiService {
 
   /** Writes the reply to the chat and returns it for delivery. Throws with a user-facing message. */
   async reply(userId: string, chatId: string, questionId: string) {
-    const chat = await this.prisma.chat.findUnique({ where: { id: chatId } });
+    const chat = await this.prisma.chat.findUnique({ where: { id: chatId }, include: { members: true } });
     if (!chat || (chat.type !== 'DIRECT' && chat.type !== 'GROUP')) return null;
     const refused = this.refusal(userId, chatId);
     if (refused) throw new Error(refused);
@@ -63,10 +66,18 @@ export class ChatAiService {
       const turn = await this.llm.runTurn({
         system: `${SYSTEM}\nThe time now is ${new Date().toISOString()}.`,
         messages: [{ role: 'user', content: transcript.map((m) => `${m.sender}: ${m.text}`).join('\n') }],
-        tools: [],
+        tools: [proposeRideTool(chat.type === 'DIRECT')],
         internetAccessGranted: perms['internet.search'] !== false,
       });
-      const content = turn.content.trim();
+      const ride = turn.toolCalls.find((t) => t.name === PROPOSE_RIDE);
+      const otherId = chat.type === 'DIRECT' ? chat.members.find((m) => m.userId !== userId)?.userId : undefined;
+      const content = ride
+        ? await rideProposal(
+            ride.input,
+            userId,
+            otherId ? { id: otherId, name: await this.chat.getDisplayName(otherId) } : null,
+          )
+        : turn.content.trim();
       if (!content) throw new Error(`${CHAT_AI_NAME} had nothing to say. Try asking differently.`);
       return await this.prisma.message.create({
         data: { chatId, senderId: userId, content, isAiGenerated: true, replyToId: questionId },

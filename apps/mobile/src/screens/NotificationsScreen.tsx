@@ -53,6 +53,9 @@ const TYPE_ICON: Record<string, string> = {
   'marketplace.item_sold': 'cash-outline',
   'chess.invite': 'game-controller-outline',
   'ludo.invite': 'dice-outline',
+  'ride.ask': 'hand-left-outline',
+  'ride.booked': 'car-outline',
+  'ride.declined': 'close-circle-outline',
   'chess.resigned': 'flag-outline',
   'chess.rematch_offer': 'refresh-outline',
   'tournament.round_result': 'ribbon-outline',
@@ -96,9 +99,20 @@ export default function NotificationsScreen({ navigation }: any) {
 
   const open = (item: Notification) => {
     if (!item.readAt) markRead(item.id);
-    const code = (item as { data?: { code?: string } }).data?.code;
-    if (item.type === 'ludo.invite' && code) {
-      navigation.navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code }, initial: false } });
+    const data = (item as { data?: Record<string, string> }).data ?? {};
+    if (item.type === 'ludo.invite' && data.code) {
+      navigation.navigate('Main', { screen: 'Life', params: { screen: 'LudoLobby', params: { code: data.code }, initial: false } });
+    } else if (item.type === 'ride.ask' && data.chatId) {
+      // The request is answered from its card in the chat.
+      navigation.navigate('Main', {
+        screen: 'Chat',
+        params: {
+          screen: 'ChatRoom', initial: false,
+          params: { roomId: data.chatId, roomName: data.personName, roomType: 'DIRECT', targetUserId: data.personId },
+        },
+      });
+    } else if (item.type === 'ride.booked') {
+      navigation.navigate('Main', { screen: 'Life', params: { screen: 'Ride', initial: false } });
     }
   };
 

@@ -52,11 +52,29 @@ describe('@ai in a chat', () => {
     expect(service.mentionsAi('@aisha are you in?')).toBe(false);
   });
 
-  it('answers with no tools and marks the reply as AI', async () => {
+  it('can only propose a ride, and marks the reply as AI', async () => {
     const { service, llm, prisma } = setup();
     await service.reply('u1', 'c1', 'q1');
-    expect(llm.runTurn.mock.calls[0][0].tools).toEqual([]);
+    expect(llm.runTurn.mock.calls[0][0].tools.map((t: any) => t.name)).toEqual(['propose_ride']);
     expect(prisma.message.create.mock.calls[0][0].data).toMatchObject({ content: 'Hello!', isAiGenerated: true, replyToId: 'q1' });
+  });
+
+  it('posts a ride card to confirm, and books nothing', async () => {
+    const { service, llm, prisma } = setup();
+    llm.runTurn.mockResolvedValue({
+      content: '',
+      toolCalls: [{ id: 't', name: 'propose_ride', input: { for: 'them', dropoffAddress: 'Sandton City' } }],
+    });
+    const found = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => [{ lat: '-26.1', lon: '28.05', display_name: 'Sandton City' }],
+    } as any);
+    await service.reply('u1', 'c1', 'q1');
+    found.mockRestore();
+    // A group has no single "other person", so the ride is the asker's own.
+    const card = JSON.parse(prisma.message.create.mock.calls[0][0].data.content);
+    expect(card).toMatchObject({ __rideDraftCard: true, requesterId: 'u1', mode: 'self', person: null, pickup: null });
+    expect(card.dropoff).toMatchObject({ lat: -26.1, lng: 28.05, address: 'Sandton City' });
   });
 
   it('stops after ten questions from one person', async () => {

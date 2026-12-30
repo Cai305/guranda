@@ -14,6 +14,8 @@ import RideReceipt from './RideReceipt';
 import { getJson, postJson, useRiderTrip } from './useRiderTrip';
 import { useRideLocation } from './useRideLocation';
 import { useRoadRoute } from './useRoadRoute';
+import { useAuth } from '../../../context/AuthContext';
+import type { RideParams } from './rideLinks';
 import {
   ActionButton, BigButton, CarArt, Coord, EMERGENCY_NUMBER, FALLBACK_CENTER, ListRow, Notice, PersonFace, Place,
   RIDE_CLASS_NAMES, RideClassId, RidePalette, RideSheet, RoundIcon, inMinutes, kmText, money, personName, useRidePalette,
@@ -25,7 +27,15 @@ type PinFor = 'confirm' | 'pickup' | 'dropoff' | 'home' | 'work';
 const CANCEL_REASONS = ['Waiting too long', 'Wrong pickup spot', 'Changed my plans', 'Booked by mistake'];
 const REQUEST_TTL_MS = 3 * 60_000;
 
-export default function RiderView({ navigation }: { navigation?: any }) {
+/** The other person in this booking, if it isn't just the rider's own trip. */
+type Other = { kind: 'for' | 'ask'; id: string; name: string };
+const otherFrom = (link?: RideParams): Other | null =>
+  link?.person && (link.intent === 'for' || link.intent === 'ask') ? { kind: link.intent, ...link.person } : null;
+// A link is applied once, even if this view is taken down and put back.
+let appliedLink = 0;
+
+export default function RiderView({ navigation, link }: { navigation?: any; link?: RideParams }) {
+  const me = useAuth().user?.userId;
   const p = useRidePalette();
   const s = useMemo(() => makeStyles(p), [p]);
   const insets = useSafeAreaInsets();
@@ -58,6 +68,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
   const [sheetHeight, setSheetHeight] = useState(220);
   const [now, setNow] = useState(Date.now());
   const [recenter, setRecenter] = useState(0);
+  const [other, setOther] = useState<Other | null>(() => (link?.at !== appliedLink ? otherFrom(link) : null));
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,11 +104,44 @@ export default function RiderView({ navigation }: { navigation?: any }) {
     const address = await reversePlace(at.lat, at.lng);
     setPickup((old) => (old && old.lat === at.lat && old.lng === at.lng ? { ...old, address } : old));
   };
-  useEffect(() => { if (here && !pickup && !ride) usePositionAsPickup(here); }, [!!here, !ride]);
+  useEffect(() => { if (here && !pickup && !ride && other?.kind !== 'for') usePositionAsPickup(here); }, [!!here, !ride, other?.kind]);
+
+  // Arriving from a chat: fill in what it gave and ask for the rest.
+  useEffect(() => {
+    if (!link?.at || link.at === appliedLink) return;
+    appliedLink = link.at;
+    if (!link.intent) return;
+    const next = otherFrom(link);
+    const needsPickup = next?.kind === 'for' && !link.pickup;
+    setOther(next);
+    setPanel(null);
+    setSaving(null);
+    setEstimate(null);
+    setQuery('');
+    setSuggestions([]);
+    setNotice(null);
+    if (link.rideClass) setChoice(link.rideClass);
+    setDropoff(link.dropoff ?? null);
+    if (link.pickup) setPickup(link.pickup);
+    else if (needsPickup) setPickup(null);
+    else if (here) usePositionAsPickup(here);
+    setField(needsPickup ? 'pickup' : 'dropoff');
+    if (link.dropoff && !needsPickup) setStep('options');
+    else setStep(next || link.dropoff ? 'search' : 'home');
+  }, [link?.at]);
+
+  // There is one live trip at a time, so a booking for someone can't start on top of it.
+  useEffect(() => {
+    if (!ride || !other) return;
+    if (ride.passengerId !== other.id) setNotice('Finish this trip before arranging another one.');
+    setOther(null);
+  }, [ride?.id, other?.id]);
 
   // The driver can see where the rider is waiting.
   useEffect(() => {
-    if (ride && ride.status !== 'REQUESTED' && fix) rideSocket.updateRiderLocation(fix.lat, fix.lng, ride.id);
+    if (ride && ride.status !== 'REQUESTED' && fix && (ride.passengerId ?? ride.riderId) === me) {
+      rideSocket.updateRiderLocation(fix.lat, fix.lng, ride.id);
+    }
   }, [ride?.id, ride?.status, fix?.lat, fix?.lng]);
 
   // Nearby cars while there is no trip yet.
@@ -212,15 +256,38 @@ export default function RiderView({ navigation }: { navigation?: any }) {
   };
 
   // ── Trip actions ──────────────────────────────────────────────────────────
+  const openChat = async (id: string, name: string) => {
+    setPanel(null);
+    if (!navigation) return;
+    const { ok, data } = await postJson('/chats/direct', { targetUserId: id });
+    if (!ok) { setNotice('Could not open the chat.'); return; }
+    navigation.navigate('Chat', {
+      screen: 'ChatRoom',
+      params: { roomId: data.id, roomName: name, roomType: 'DIRECT', targetUserId: id },
+    });
+  };
+
   const request = async (start: Place) => {
     if (!dropoff) return;
     setBusy(true);
     setNotice(null);
-    const { ok, data } = await postJson('/ride/rider/request', {
+    const trip = {
       pickupLat: start.lat, pickupLng: start.lng, pickupAddress: start.address,
       dropoffLat: dropoff.lat, dropoffLng: dropoff.lng, dropoffAddress: dropoff.address,
       rideClass: choice,
-    });
+    };
+    if (other?.kind === 'ask') {
+      const sent = await postJson('/ride/asks', { ...trip, toUserId: other.id });
+      setBusy(false);
+      if (!sent.ok) { setStep('options'); setNotice(sent.data?.message ?? 'Could not send the request.'); return; }
+      setOther(null);
+      setDropoff(null);
+      setStep('home');
+      setNotice(`Sent to ${other.name}. You'll see the trip here if they book it.`);
+      openChat(other.id, other.name);
+      return;
+    }
+    const { ok, data } = await postJson('/ride/rider/request', { ...trip, passengerId: other?.id });
     setBusy(false);
     setPickup(start);
     setStep('options');
@@ -256,21 +323,17 @@ export default function RiderView({ navigation }: { navigation?: any }) {
   const driverName = personName(driver, 'Your driver');
   const eta = liveRoute ? Math.max(1, Math.round(liveRoute.durationMin)) : null;
 
-  const messageDriver = async () => {
-    setPanel(null);
-    if (!navigation || !driver?.id) return;
-    const { ok, data } = await postJson('/chats', { targetUserId: driver.id });
-    if (!ok) { setNotice('Could not open the chat.'); return; }
-    navigation.navigate('Chat', {
-      screen: 'ChatRoom',
-      params: { roomId: data.id, roomName: driverName, roomType: 'DIRECT', targetUserId: driver.id },
-    });
-  };
+  const messageDriver = () => { if (driver?.id) openChat(driver.id, driverName); };
+
+  // A trip can be paid for by one person and taken by another.
+  const forFriend = ride?.passengerId && ride.riderId === me ? personName(ride.passenger, 'your friend') : null;
+  const paidFor = ride?.passengerId === me ? personName(ride.rider, 'Someone') : null;
+  const between = forFriend ? `You're paying for ${forFriend}'s ride` : paidFor ? `${paidFor} booked this and is paying` : null;
 
   const shareTrip = async () => {
     setPanel(null);
     if (!ride) return;
-    const text = `I'm on a Guranda ride with ${driverName} in a ${[car?.vehicleColor, car?.vehicleMake, car?.vehicleModel].filter(Boolean).join(' ')}, plate ${car?.vehiclePlate ?? 'unknown'}, going to ${ride.dropoffAddress}.`;
+    const text = `${forFriend ? `${forFriend} is` : "I'm"} on a Guranda ride with ${driverName} in a ${[car?.vehicleColor, car?.vehicleMake, car?.vehicleModel].filter(Boolean).join(' ')}, plate ${car?.vehiclePlate ?? 'unknown'}, going to ${ride.dropoffAddress}.`;
     try {
       await Share.share({ message: text });
     } catch {
@@ -326,8 +389,20 @@ export default function RiderView({ navigation }: { navigation?: any }) {
     </>
   );
 
+  const otherTitle = other ? (other.kind === 'for' ? `Ride for ${other.name}` : `Asking ${other.name} for a ride`) : null;
+  const otherChip = otherTitle ? (
+    <View style={s.otherChip}>
+      <Ionicons name={other?.kind === 'for' ? 'gift' : 'hand-left'} size={15} color={p.paper} />
+      <Text style={s.otherText} numberOfLines={1}>{otherTitle}</Text>
+      <Pressable hitSlop={10} accessibilityLabel="Book for myself instead" onPress={() => { setOther(null); setNotice(null); }}>
+        <Ionicons name="close" size={17} color={p.paper} />
+      </Pressable>
+    </View>
+  ) : null;
+
   const homeSheet = (
     <RideSheet>
+      {otherChip}
       <Notice text={notice} onClose={() => setNotice(null)} />
       <Pressable style={s.where} onPress={() => openSearch()} accessibilityRole="button" accessibilityLabel="Where to?">
         <Ionicons name="search" size={20} color={p.ink} />
@@ -348,22 +423,25 @@ export default function RiderView({ navigation }: { navigation?: any }) {
 
   const options: any[] = estimate?.options ?? [];
   const picked = options.find((o) => o.id === choice);
-  const short = picked && balance !== null && balance < picked.fare;
+  // When asking, it's their wallet that has to cover it.
+  const short = other?.kind !== 'ask' && picked && balance !== null && balance < picked.fare;
 
   const optionsSheet = (
     <RideSheet>
+      {otherChip}
       <View style={s.sheetTop}>
         <Pressable hitSlop={10} onPress={() => setStep('home')} accessibilityLabel="Back"><Ionicons name="arrow-back" size={22} color={p.ink} /></Pressable>
         <Pressable style={{ flex: 1 }} onPress={() => openSearch()} accessibilityLabel="Change destination">
           <Text style={s.title} numberOfLines={1}>{dropoff?.address}</Text>
           <Text style={s.sub} numberOfLines={1}>
-            From {pickup?.address}
+            {pickup ? `From ${pickup.address}` : 'Choose a pickup'}
             {tripRoute ? ` · ${kmText(tripRoute.distanceKm)} · ${Math.round(tripRoute.durationMin)} min` : ''}
           </Text>
         </Pressable>
       </View>
       <Notice text={notice} onClose={() => setNotice(null)} />
-      {!options.length && <ActivityIndicator color={p.ink} style={{ marginVertical: 30 }} />}
+      {!pickup && <ListRow icon="location" title="Set the pickup" onPress={() => openSearch('pickup')} />}
+      {!!pickup && !options.length && <ActivityIndicator color={p.ink} style={{ marginVertical: 30 }} />}
       <ScrollView style={{ maxHeight: height * 0.34 }}>
         {options.map((o) => (
           <Pressable
@@ -389,20 +467,24 @@ export default function RiderView({ navigation }: { navigation?: any }) {
       </ScrollView>
       <View style={s.pay}>
         <Ionicons name="wallet" size={17} color={p.ink} />
-        <Text style={s.payText}>Wallet{balance !== null ? ` · ${money(balance)}` : ''}</Text>
+        <Text style={s.payText}>{other?.kind === 'ask' ? `${other.name} pays` : `Wallet${balance !== null ? ` · ${money(balance)}` : ''}`}</Text>
         {short && <Text style={[s.sub, { color: p.bad }]}>Not enough for this ride</Text>}
       </View>
       <BigButton
         label={`Choose ${RIDE_CLASS_NAMES[choice]}`}
-        disabled={!picked || short}
+        disabled={!picked || !pickup || short}
         onPress={() => pickup && openPin('confirm', pickup)}
       />
     </RideSheet>
   );
 
   const pinTitle = { confirm: 'Confirm your pickup spot', pickup: 'Set your pickup', dropoff: 'Set your destination', home: 'Set your home', work: 'Set your work' }[pinFor];
+  const confirmLabel = other?.kind === 'ask'
+    ? `Send to ${other.name}${picked ? ` · about ${money(picked.fare)}` : ''}`
+    : `${other ? `Book for ${other.name}` : 'Confirm pickup'}${picked ? ` · ${money(picked.fare)}` : ''}`;
   const pinSheet = (
     <RideSheet>
+      {pinFor === 'confirm' && otherChip}
       <View style={s.sheetTop}>
         <Pressable hitSlop={10} onPress={() => setStep(pinFor === 'confirm' ? 'options' : 'search')} accessibilityLabel="Back"><Ionicons name="arrow-back" size={22} color={p.ink} /></Pressable>
         <View style={{ flex: 1 }}>
@@ -415,7 +497,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
         <Text style={s.addressText} numberOfLines={2}>{pinAt?.address ?? 'Finding the address…'}</Text>
       </View>
       <BigButton
-        label={pinFor === 'confirm' ? `Confirm pickup${picked ? ` · ${money(picked.fare)}` : ''}` : 'Confirm location'}
+        label={pinFor === 'confirm' ? confirmLabel : 'Confirm location'}
         disabled={!pinAt}
         busy={busy}
         onPress={confirmPin}
@@ -428,7 +510,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
     <RideSheet>
       <Notice text={notice} onClose={() => setNotice(null)} />
       <Text style={s.headline}>Finding your {RIDE_CLASS_NAMES[(ride?.rideClass as RideClassId) ?? 'GO']}…</Text>
-      <Text style={s.sub}>Asking drivers near your pickup</Text>
+      <Text style={s.sub}>{between ?? 'Asking drivers near your pickup'}</Text>
       <View style={s.track}><View style={[s.fill, { width: `${100 - (left / REQUEST_TTL_MS) * 100}%` }]} /></View>
       <ListRow icon="location" title={ride?.pickupAddress ?? ''} sub="Pickup" />
       <ListRow icon="flag" title={ride?.dropoffAddress ?? ''} sub={money(ride?.fare)} />
@@ -465,11 +547,12 @@ export default function RiderView({ navigation }: { navigation?: any }) {
   const arrivingSheet = (
     <RideSheet>
       <Notice text={notice} onClose={() => setNotice(null)} />
-      <Text style={s.headline}>{ride?.arrivedAt ? 'Your driver is here' : eta ? `Pickup in ${eta} min` : 'Your driver is on the way'}</Text>
-      <Text style={s.sub}>{ride?.arrivedAt ? 'Check the plate before you get in' : ride?.pickupAddress}</Text>
+      <Text style={s.headline}>{ride?.arrivedAt ? (forFriend ? `${forFriend}'s driver is here` : 'Your driver is here') : eta ? `Pickup in ${eta} min` : 'Your driver is on the way'}</Text>
+      <Text style={s.sub}>{ride?.arrivedAt && !forFriend ? 'Check the plate before you get in' : ride?.pickupAddress}</Text>
+      {!!between && <Text style={s.sub}>{between}</Text>}
       {!!ride?.pin && (
         <View style={s.pinRow} accessibilityLabel={`Start code ${ride.pin}`}>
-          <Text style={[s.sub, { flex: 1 }]}>Give your driver this code to start</Text>
+          <Text style={[s.sub, { flex: 1 }]}>{forFriend ? `${forFriend} gives the driver this code` : 'Give your driver this code to start'}</Text>
           {ride.pin.split('').map((digit: string, i: number) => <Text key={i} style={s.digit}>{digit}</Text>)}
         </View>
       )}
@@ -485,6 +568,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
       <Notice text={notice} onClose={() => setNotice(null)} />
       <Text style={s.headline}>{eta ? `Arriving at ${inMinutes(eta)}` : 'On your way'}</Text>
       <Text style={s.sub} numberOfLines={1}>{ride?.dropoffAddress} · {money(ride?.fare)}</Text>
+      {!!between && <Text style={s.sub}>{between}</Text>}
       <View style={s.track}><View style={[s.fill, { width: `${Math.min(96, Math.max(4, (1 - remaining / Math.max(total, remaining)) * 100))}%` }]} /></View>
       {driverBlock}
       {actions}
@@ -499,6 +583,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
         </Pressable>
         <Text style={s.title}>{saving ? `Set your ${saving} address` : 'Plan your ride'}</Text>
       </View>
+      {!saving && otherChip}
       {saving ? (
         <TextInput autoFocus style={s.input} placeholder="Search for an address" placeholderTextColor={p.muted} value={query} onChangeText={type} />
       ) : (
@@ -516,7 +601,7 @@ export default function RiderView({ navigation }: { navigation?: any }) {
                   key={`${which}:${field === which}`}
                   autoFocus={field === which}
                   style={[s.input, field === which && { borderColor: p.ink }]}
-                  placeholder={which === 'pickup' ? 'Pickup location' : 'Where to?'}
+                  placeholder={which === 'pickup' ? (other?.kind === 'for' ? `Where is ${other.name}?` : 'Pickup location') : 'Where to?'}
                   placeholderTextColor={p.muted}
                   value={field === which ? query : place?.address ?? ''}
                   onFocus={() => { if (field !== which) { setField(which); setQuery(''); setSuggestions([]); } }}
@@ -694,6 +779,8 @@ const makeStyles = (p: RidePalette) => StyleSheet.create({
   railSquare: { width: 9, height: 9, backgroundColor: p.ink },
   input: { backgroundColor: p.card, color: p.ink, borderRadius: 10, borderWidth: 2, borderColor: 'transparent', paddingHorizontal: 14, height: 48, fontSize: 15, marginBottom: 0 },
   recenter: { position: 'absolute', right: 14 },
+  otherChip: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: p.ink, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, marginBottom: 10 },
+  otherText: { color: p.paper, fontSize: 13, fontWeight: '700', flexShrink: 1 },
   centerPin: { position: 'absolute', left: '50%', top: '50%', marginLeft: -16, marginTop: -48, alignItems: 'center', width: 32 },
   pinHead: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#111', borderWidth: 2, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' },
   pinDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#FFF' },

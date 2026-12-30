@@ -7,6 +7,7 @@ import { randomInt } from 'crypto';
 import { PrismaService } from '../prisma.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { haversineKm } from '../common/geo';
+import { BlocksService } from '../blocks/blocks.service';
 
 // Straight-line (haversine) fare model: the server has no routing API, so the
 // price and ETA here are estimates, not road distance. The mobile app draws the
@@ -43,7 +44,16 @@ const serves = (driverClass: string, rideClass: string) => rideClass === 'GO' ||
 const PERSON = {
   select: { id: true, username: true, profile: { select: { displayName: true, avatarUrl: true } } },
 } as const;
-const PEOPLE = { rider: PERSON, driver: PERSON } as const;
+const PEOPLE = { rider: PERSON, driver: PERSON, passenger: PERSON } as const;
+const LIVE = ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'];
+/** Trips this person is paying for or travelling on. */
+const ownRides = (userId: string) => [{ riderId: userId }, { passengerId: userId }];
+
+/** A driver deals with whoever gets into the car, not whoever paid for it. */
+function asDriverSees<T extends { rider?: unknown; passenger?: unknown }>(ride: T) {
+  const { passenger, ...rest } = ride;
+  return passenger ? { ...rest, rider: passenger, bookedBy: rest.rider } : rest;
+}
 const DRIVER_CARD = {
   userId: true, vehicleMake: true, vehicleModel: true, vehiclePlate: true, vehicleColor: true,
   vehicleClass: true, rating: true, totalRides: true, currentLat: true, currentLng: true,
@@ -62,12 +72,13 @@ export class RideService {
   constructor(
     private prisma: PrismaService,
     private walletsService: WalletsService,
+    private blocks: BlocksService,
   ) {}
 
-  /** The trip as the driver may see it: the start code belongs to the rider. */
-  static forDriver<T extends { pin?: string | null }>(ride: T): Omit<T, 'pin'> & { needsPin: boolean } {
+  /** The trip as the driver may see it: the start code belongs to whoever is travelling. */
+  static forDriver<T extends { pin?: string | null; rider?: unknown; passenger?: unknown }>(ride: T) {
     const { pin, ...rest } = ride;
-    return { ...rest, needsPin: !!pin };
+    return { ...asDriverSees(rest), needsPin: !!pin };
   }
 
   async createDriverProfile(userId: string, data: any) {
@@ -114,6 +125,13 @@ export class RideService {
       throw new BadRequestException('Choose both a pickup and a destination');
     }
     return round2(haversineKm(pickupLat, pickupLng, dropoffLat, dropoffLng));
+  }
+
+  /** Price and length of a trip without booking it. */
+  quote(data: any) {
+    const distanceKm = this.tripDistanceKm(data);
+    const rideClass = classOf(data.rideClass);
+    return { distanceKm, rideClass: rideClass.id, rideClassName: rideClass.name, fare: this.fareFor(distanceKm, rideClass.id).fare };
   }
 
   async getFareEstimate(pickupLat: number, pickupLng: number, dropoffLat: number, dropoffLng: number, riderId?: string) {
@@ -173,11 +191,24 @@ export class RideService {
     }));
   }
 
+  /** `riderId` pays. With `data.passengerId` it is someone else who travels. */
   async requestRide(riderId: string, data: any) {
     await this.expireStale(riderId);
-    const existing = await this.getActiveRideForRider(riderId);
-    if (existing) {
+    const passengerId =
+      typeof data?.passengerId === 'string' && data.passengerId !== riderId ? data.passengerId : null;
+    if (await this.getActiveRideForRider(riderId)) {
       throw new BadRequestException('You already have an active ride');
+    }
+    if (passengerId) {
+      const passenger = await this.prisma.user.findUnique({ where: { id: passengerId }, select: { id: true } });
+      if (!passenger) throw new NotFoundException('That person could not be found');
+      if (await this.blocks.isBlockedEitherDirection(riderId, passengerId)) {
+        throw new BadRequestException("You can't book a ride for this person");
+      }
+      await this.expireStale(passengerId);
+      if (await this.getActiveRideForRider(passengerId)) {
+        throw new BadRequestException('They are already on a ride');
+      }
     }
 
     // Fare is always computed server-side from the coordinates — a
@@ -197,6 +228,7 @@ export class RideService {
     const ride = await this.prisma.ride.create({
       data: {
         riderId,
+        passengerId,
         pickupLat: data.pickupLat,
         pickupLng: data.pickupLng,
         pickupAddress: data.pickupAddress,
@@ -213,7 +245,12 @@ export class RideService {
     });
 
     const drivers = await this.freeDriversNear(data.pickupLat, data.pickupLng, riderId);
-    return { ride, matchedDriverIds: drivers.filter((d) => serves(d.vehicleClass, rideClass)).map((d) => d.userId) };
+    return {
+      ride,
+      matchedDriverIds: drivers
+        .filter((d) => d.userId !== passengerId && serves(d.vehicleClass, rideClass))
+        .map((d) => d.userId),
+    };
   }
 
   /** Requests still waiting near this driver — for one who comes online after they were sent. */
@@ -224,9 +261,10 @@ export class RideService {
       where: {
         status: 'REQUESTED',
         riderId: { not: driverId },
+        OR: [{ passengerId: null }, { passengerId: { not: driverId } }],
         createdAt: { gte: new Date(Date.now() - RIDE_REQUEST_TTL_MS) },
       },
-      include: { rider: PERSON },
+      include: { rider: PERSON, passenger: PERSON },
       orderBy: { createdAt: 'asc' },
       take: 20,
     });
@@ -245,11 +283,11 @@ export class RideService {
       where: {
         status: 'REQUESTED',
         createdAt: { lt: new Date(Date.now() - RIDE_REQUEST_TTL_MS) },
-        ...(riderId ? { riderId } : {}),
+        ...(riderId ? { OR: ownRides(riderId) } : {}),
       },
-      select: { id: true, riderId: true },
+      select: { id: true, riderId: true, passengerId: true },
     });
-    const closed: { id: string; riderId: string }[] = [];
+    const closed: { id: string; riderId: string; passengerId: string | null }[] = [];
     for (const ride of stale) {
       const { count } = await this.prisma.ride.updateMany({
         where: { id: ride.id, status: 'REQUESTED' },
@@ -275,7 +313,9 @@ export class RideService {
     if (!ride) throw new NotFoundException('Ride not found');
     if (ride.status !== 'REQUESTED') throw new BadRequestException('Ride is no longer available');
     if (!ride.fare) throw new BadRequestException('Ride has no fare set');
-    if (ride.riderId === driverId) throw new BadRequestException("You can't drive your own ride");
+    if (ride.riderId === driverId || ride.passengerId === driverId) {
+      throw new BadRequestException("You can't drive your own ride");
+    }
 
     const profile = await this.prisma.driverProfile.findUnique({ where: { userId: driverId } });
     if (!profile?.vehiclePlate) throw new BadRequestException('Add your vehicle details before accepting rides');
@@ -379,7 +419,9 @@ export class RideService {
   async cancelRide(userId: string, rideId: string, cancelledBy: 'RIDER' | 'DRIVER', reason?: string) {
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
-    if (cancelledBy === 'RIDER' && ride.riderId !== userId) throw new BadRequestException('Unauthorized');
+    if (cancelledBy === 'RIDER' && ride.riderId !== userId && ride.passengerId !== userId) {
+      throw new BadRequestException('Unauthorized');
+    }
     if (cancelledBy === 'DRIVER' && ride.driverId !== userId) throw new BadRequestException('Unauthorized');
 
     const { count } = await this.prisma.ride.updateMany({
@@ -403,7 +445,7 @@ export class RideService {
 
     const ride = await this.prisma.ride.findUnique({ where: { id: rideId } });
     if (!ride) throw new NotFoundException('Ride not found');
-    if (ride.riderId !== riderId) throw new BadRequestException('Unauthorized');
+    if (ride.riderId !== riderId && ride.passengerId !== riderId) throw new BadRequestException('Unauthorized');
     if (ride.status !== 'COMPLETED') throw new BadRequestException('Ride is not completed yet');
     if (ride.riderRating != null) throw new BadRequestException('This ride has already been rated');
     if (!ride.driverId) throw new BadRequestException('Ride has no driver to rate');
@@ -467,14 +509,14 @@ export class RideService {
   async getHistory(userId: string, role: 'rider' | 'driver') {
     const rides = await this.prisma.ride.findMany({
       where: {
-        ...(role === 'driver' ? { driverId: userId } : { riderId: userId }),
+        ...(role === 'driver' ? { driverId: userId } : { OR: ownRides(userId) }),
         status: { in: ['COMPLETED', 'CANCELLED'] },
       },
       include: PEOPLE,
       orderBy: { createdAt: 'desc' },
       take: 30,
     });
-    return rides.map((r) => this.receipt(r));
+    return rides.map((r) => (role === 'driver' ? asDriverSees(this.receipt(r)) : this.receipt(r)));
   }
 
   async getDriverSummary(driverId: string) {
@@ -536,8 +578,8 @@ export class RideService {
   async getActiveRideForRider(riderId: string) {
     const ride = await this.prisma.ride.findFirst({
       where: {
-        riderId,
-        status: { in: ['REQUESTED', 'ACCEPTED', 'IN_PROGRESS'] },
+        OR: ownRides(riderId),
+        status: { in: LIVE },
       },
       include: PEOPLE,
       orderBy: { createdAt: 'desc' },
@@ -548,12 +590,21 @@ export class RideService {
     return { ...ride, driverProfile: await this.driverCard(ride.driverId) };
   }
 
-  /** Whether this person is one of the two people on a live trip — used to guard live updates. */
-  async roleOnRide(userId: string, rideId: string): Promise<'rider' | 'driver' | null> {
+  /**
+   * This person's part in a trip, used to guard live updates. 'rider' is the one
+   * travelling; 'booker' paid for someone else and may watch but not report a
+   * position.
+   */
+  async roleOnRide(userId: string, rideId: string): Promise<'rider' | 'driver' | 'booker' | null> {
     if (typeof rideId !== 'string') return null;
-    const ride = await this.prisma.ride.findUnique({ where: { id: rideId }, select: { riderId: true, driverId: true } });
-    if (ride?.riderId === userId) return 'rider';
-    if (ride?.driverId === userId) return 'driver';
+    const ride = await this.prisma.ride.findUnique({
+      where: { id: rideId },
+      select: { riderId: true, driverId: true, passengerId: true },
+    });
+    if (!ride) return null;
+    if (ride.driverId === userId) return 'driver';
+    if ((ride.passengerId ?? ride.riderId) === userId) return 'rider';
+    if (ride.riderId === userId) return 'booker';
     return null;
   }
 }

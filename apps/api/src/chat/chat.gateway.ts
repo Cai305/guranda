@@ -360,7 +360,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayDisconnect {
         ...reply,
         replyTo: { id: question.id, senderId: userId, senderName, content: question.content },
       });
-      this.notifyChatMembers(chatId, userId, reply.content, undefined, CHAT_AI_NAME).catch((e) =>
+      const preview = reply.content.startsWith('{') ? 'Suggested a ride' : reply.content;
+      this.notifyChatMembers(chatId, userId, preview, undefined, CHAT_AI_NAME).catch((e) =>
         console.error('Failed to push-notify chat members:', e),
       );
     } catch (e: any) {

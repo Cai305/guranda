@@ -10,6 +10,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { RideService } from './ride.service';
+import { RideSocialService } from './ride-social.service';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { RideGateway } from './ride.gateway';
 
@@ -19,6 +20,7 @@ export class RideController {
   constructor(
     private readonly rideService: RideService,
     private readonly rideGateway: RideGateway,
+    private readonly social: RideSocialService,
   ) {}
 
   @Post('driver/profile')
@@ -79,11 +81,35 @@ export class RideController {
   }
 
   @Post('rider/request')
-  async requestRide(@Request() req: any, @Body() body: any) {
-    const { ride, matchedDriverIds } = await this.rideService.requestRide(req.user.userId, body);
-    // Targeted — only the matched nearby drivers hear about this request.
-    this.rideGateway.notifyDrivers(matchedDriverIds, 'rideRequested', RideService.forDriver(ride));
-    return ride;
+  requestRide(@Request() req: any, @Body() body: any) {
+    return this.social.book(req.user.userId, body);
+  }
+
+  // ── Rides between two people ───────────────────────────────────────────
+
+  @Post('asks')
+  askForRide(@Request() req: any, @Body() body: any) {
+    return this.social.ask(req.user.userId, body);
+  }
+
+  @Get('asks/:id')
+  getAsk(@Request() req: any, @Param('id') id: string) {
+    return this.social.getAsk(req.user.userId, id);
+  }
+
+  @Post('asks/:id/respond')
+  respondToAsk(@Request() req: any, @Param('id') id: string, @Body() body: { accept: boolean }) {
+    return this.social.respond(req.user.userId, id, body?.accept === true);
+  }
+
+  @Post('asks/:id/cancel')
+  cancelAsk(@Request() req: any, @Param('id') id: string) {
+    return this.social.cancelAsk(req.user.userId, id);
+  }
+
+  @Get('trips/:rideId')
+  getTrip(@Request() req: any, @Param('rideId') rideId: string) {
+    return this.social.getTrip(req.user.userId, rideId);
   }
 
   // Each person gets their own copy of a trip: the start code is the rider's alone.
@@ -91,7 +117,7 @@ export class RideController {
   @Post('driver/accept/:rideId')
   async acceptRide(@Request() req: any, @Param('rideId') rideId: string) {
     const ride = await this.rideService.acceptRide(req.user.userId, rideId);
-    this.rideGateway.broadcastToUser(ride.riderId, 'rideAccepted', ride);
+    this.rideGateway.tellRiders(ride, 'rideAccepted', ride);
     // Every other driver who saw the request needs to drop it. This carries
     // only the id, not the trip.
     this.rideGateway.server.emit('rideUnavailable', { rideId });
@@ -101,21 +127,21 @@ export class RideController {
   @Post('driver/arrive/:rideId')
   async arriveRide(@Request() req: any, @Param('rideId') rideId: string) {
     const ride = await this.rideService.arriveRide(req.user.userId, rideId);
-    this.rideGateway.broadcastToUser(ride.riderId, 'driverArrived', ride);
+    this.rideGateway.tellRiders(ride, 'driverArrived', ride);
     return RideService.forDriver(ride);
   }
 
   @Post('driver/start/:rideId')
   async startRide(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { pin?: string }) {
     const ride = await this.rideService.startRide(req.user.userId, rideId, body?.pin);
-    this.rideGateway.broadcastToUser(ride.riderId, 'rideStarted', ride);
+    this.rideGateway.tellRiders(ride, 'rideStarted', ride);
     return RideService.forDriver(ride);
   }
 
   @Post('driver/complete/:rideId')
   async completeRide(@Request() req: any, @Param('rideId') rideId: string) {
     const receipt = await this.rideService.completeRide(req.user.userId, rideId);
-    this.rideGateway.broadcastToUser(receipt.riderId, 'rideCompleted', receipt);
+    this.rideGateway.tellRiders(receipt, 'rideCompleted', receipt);
     return receipt;
   }
 
@@ -123,6 +149,8 @@ export class RideController {
   async cancelRideAsRider(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { reason?: string }) {
     const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'RIDER', body?.reason);
     if (ride.driverId) this.rideGateway.broadcastToUser(ride.driverId, 'rideCancelled', RideService.forDriver(ride));
+    // The other person on a trip booked for someone else needs to know too.
+    this.rideGateway.tellRiders(ride, 'rideCancelled', ride);
     this.rideGateway.server.emit('rideUnavailable', { rideId });
     return ride;
   }
@@ -130,7 +158,7 @@ export class RideController {
   @Post('driver/cancel/:rideId')
   async cancelRideAsDriver(@Request() req: any, @Param('rideId') rideId: string, @Body() body: { reason?: string }) {
     const ride = await this.rideService.cancelRide(req.user.userId, rideId, 'DRIVER', body?.reason);
-    this.rideGateway.broadcastToUser(ride.riderId, 'rideCancelled', ride);
+    this.rideGateway.tellRiders(ride, 'rideCancelled', ride);
     return RideService.forDriver(ride);
   }
 

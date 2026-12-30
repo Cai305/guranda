@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { postJson } from './useRiderTrip';
+import { useAuth } from '../../../context/AuthContext';
 import {
   BigButton, ListRow, Notice, PersonFace, Place, Stars, clock, kmText, money, personName, useRidePalette,
 } from './rideUi';
@@ -28,6 +29,10 @@ export default function RideReceipt({
   const rated = receipt.riderRating != null;
   const tipped = receipt.tip > 0;
   const driverName = personName(receipt.driver, 'your driver');
+  // Whoever booked for someone else paid; only they can add a tip.
+  const me = useAuth().user?.userId;
+  const paidByOther = receipt.passengerId === me ? personName(receipt.rider, 'someone else') : null;
+  const forFriend = receipt.passengerId && receipt.riderId === me ? personName(receipt.passenger, 'your friend') : null;
 
   const finish = async () => {
     setBusy(true);
@@ -74,7 +79,7 @@ export default function RideReceipt({
           {line('Distance', money(receipt.breakdown?.distance))}
           {(tipped || tip > 0) && line('Tip', money(tipped ? receipt.tip : tip))}
           <View style={{ height: 1, backgroundColor: p.line, marginVertical: 6 }} />
-          {line('Total from your wallet', money(receipt.fare + (tipped ? receipt.tip : tip)), true)}
+          {line(paidByOther ? `Paid by ${paidByOther}` : forFriend ? `Total for ${forFriend}'s ride` : 'Total from your wallet', money(receipt.fare + (tipped ? receipt.tip : tip)), true)}
         </View>
 
         <View style={styles.who}>
@@ -101,7 +106,7 @@ export default function RideReceipt({
           </View>
         )}
 
-        {!tipped && (
+        {!tipped && !paidByOther && (
           <>
             <Text style={[styles.question, { color: p.ink }]}>Add a tip</Text>
             <View style={styles.chips}>
