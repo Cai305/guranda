@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import EventConnections from './EventConnections';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, Image } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,9 +24,13 @@ export default function EventDetailScreen({ navigation, route }: any) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
-  useEffect(() => {
-    fetchApi(`/entertainment/events/${eventId}`).then(r => r.json()).then(setEvent).catch(() => {}).finally(() => setLoading(false));
-  }, [eventId]);
+  // Reloaded on return, so a new poster or an edit shows straight away.
+  useFocusEffect(useCallback(() => {
+    fetchApi(`/entertainment/events/${eventId}`, { headers: { 'Cache-Control': 'no-cache' } })
+      .then(async r => { if (r.ok) setEvent(await r.json()); })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [eventId]));
 
   const styles = useThemedStyles(({ COLORS, TYPOGRAPHY, SPACING }) => ({
     container: { flex: 1, backgroundColor: COLORS.background },
@@ -98,6 +104,10 @@ export default function EventDetailScreen({ navigation, route }: any) {
           <TouchableOpacity style={styles.successBtn} onPress={() => navigation.navigate('MyEntertainmentBookings')}>
             <Text style={styles.successBtnText}>View My Bookings</Text>
           </TouchableOpacity>
+          {/* Getting there and telling people are the next things you'd do. */}
+          <View style={{ alignSelf: 'stretch' }}>
+            <EventConnections event={event} navigation={navigation} />
+          </View>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <Text style={styles.successLink}>Back to browsing</Text>
           </TouchableOpacity>
@@ -133,6 +143,8 @@ export default function EventDetailScreen({ navigation, route }: any) {
             <Ionicons name="calendar-outline" size={13} color={COLORS.textMuted} />
             <Text style={styles.metaText}>{fmt(event.startsAt)}</Text>
           </View>
+
+          <EventConnections event={event} navigation={navigation} />
 
           {event.description && (
             <View style={styles.section}>

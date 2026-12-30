@@ -1,3 +1,4 @@
+import { formatWhen } from '../connections/connections';
 import {
   Injectable,
   BadRequestException,
@@ -632,6 +633,20 @@ export class EntertainmentService {
     });
   }
 
+  /** Reminds the caller a few hours before an event starts. Asking twice keeps one reminder. */
+  async remindMe(userId: string, eventId: string) {
+    const event = await this.getEvent(eventId);
+    if (event.startsAt.getTime() <= Date.now()) {
+      throw new BadRequestException('This event has already started');
+    }
+    const fireAt = new Date(Math.max(event.startsAt.getTime() - 3 * 60 * 60 * 1000, Date.now() + 60_000));
+    const title = `Coming up: ${event.title}`;
+    const prepNote = `Starts ${formatWhen(event.startsAt)} at ${event.venue}, ${event.city}`;
+    const waiting = await this.prisma.aiReminder.findFirst({ where: { userId, title, prepNote, done: false } });
+    if (!waiting) await this.prisma.aiReminder.create({ data: { userId, title, prepNote, fireAt } });
+    return { fireAt: waiting?.fireAt ?? fireAt, already: !!waiting };
+  }
+
   /**
    * Produce a light shareable summary of an event for embedding as a
    * structured message in chat.  No side effects — the actual booking
@@ -674,6 +689,7 @@ export class EntertainmentService {
   ) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) throw new BadRequestException('AI image generation is not configured on this server');
+    if (!dto.title?.trim()) throw new BadRequestException('Give the event a title first');
 
     const prompt = [
       `Create a vibrant, professional event poster for "${dto.title}".`,
@@ -687,7 +703,14 @@ export class EntertainmentService {
     const response = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: 'dall-e-3', prompt, n: 1, size: '1024x1024', response_format: 'b64_json' }),
+      // Portrait, like a poster. These models always answer with base64.
+      body: JSON.stringify({
+        model: process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2',
+        prompt,
+        n: 1,
+        size: '1024x1536',
+        quality: 'medium',
+      }),
     });
 
     if (!response.ok) {

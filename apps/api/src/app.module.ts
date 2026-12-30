@@ -18,6 +18,7 @@ import { ChessModule } from './chess/chess.module';
 import { StoreModule } from './store/store.module';
 import { LiveModule } from './live/live.module';
 import { LudoModule } from './ludo/ludo.module';
+import { PosterModule } from './poster/poster.module';
 import { MurabarabaModule } from './murabaraba/murabaraba.module';
 import { TurboRacingModule } from './turbo-racing/turbo-racing.module';
 import { RideModule } from './ride/ride.module';
@@ -125,6 +126,7 @@ import { AutomationGatewayModule } from './automation-gateway/automation-gateway
     StoreModule,
     LiveModule,
     LudoModule,
+    PosterModule,
     RideModule,
     EatModule,
     ScanToPayModule,

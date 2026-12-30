@@ -39,6 +39,8 @@ export type PosterTemplate = {
   category: TemplateCategory;
   gradient: [string, string];
   shapes?: PosterTemplateShape[];
+  /** For event templates: what each line of text says, so an event can fill them. */
+  roles?: Array<'kicker' | 'title' | 'date' | 'details'>;
   texts: PosterTemplateText[];
 };
 
@@ -107,8 +109,8 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     category: 'social',
     gradient: ['#0F2027', '#2C5364'],
     texts: [
-      t('TODAY', '#4FD1C5', 14, 'oswald', true, 'left', 0.09, 0.82, null),
-      t('Chasing golden hour', '#FFFFFF', 24, 'poppins', true, 'left', 0.09, 0.89),
+      t('TODAY', '#4FD1C5', 14, 'oswald', true, 'center', 0.5, 0.82, null),
+      t('Chasing golden hour', '#FFFFFF', 24, 'poppins', true, 'center', 0.5, 0.89),
     ],
   },
 
@@ -217,6 +219,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     id: 'event-invited',
     label: "You're Invited",
     category: 'event',
+    roles: ['kicker', 'title', 'details'],
     gradient: ['#F85F73', '#FE8C69'],
     shapes: [s('line', '#FFFFFF', 0.24, 0.006, 0.5, 0.63)],
     texts: [
@@ -229,6 +232,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     id: 'event-save-date',
     label: 'Save The Date',
     category: 'event',
+    roles: ['kicker', 'date', 'title'],
     gradient: ['#3A1C71', '#D76D77'],
     texts: [
       t('SAVE THE DATE', '#F7D6E0', 14, 'oswald', true, 'center', 0.5, 0.26),
@@ -240,6 +244,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     id: 'event-live-concert',
     label: 'Live Concert',
     category: 'event',
+    roles: ['kicker', 'title', 'details'],
     gradient: ['#8E2DE2', '#4A00E0'],
     shapes: [s('rect', '#FF3B7F', 0.3, 0.06, 0.5, 0.2, 999)],
     texts: [
@@ -252,6 +257,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     id: 'event-workshop',
     label: 'Workshop',
     category: 'event',
+    roles: ['kicker', 'title', 'details'],
     gradient: ['#134E5E', '#71B280'],
     shapes: [s('rect', '#FFFFFF', 0.32, 0.055, 0.5, 0.18, 999)],
     texts: [
@@ -287,7 +293,7 @@ export const POSTER_TEMPLATES: PosterTemplate[] = [
     category: 'quote',
     gradient: ['#ECE9E6', '#FFFFFF'],
     texts: [
-      t('less noise,\nmore signal', '#111111', 30, 'inter', true, 'left', 0.1, 0.44),
+      t('less noise,\nmore signal', '#111111', 30, 'inter', true, 'left', 0.5, 0.44),
     ],
   },
 

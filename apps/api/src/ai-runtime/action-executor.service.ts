@@ -1,3 +1,4 @@
+import { withOpenDefaults } from '../tool-registry/open-defaults';
 import { Injectable, HttpException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma.service';
@@ -62,7 +63,7 @@ export class ActionExecutorService {
     const tool = this.registry.getTool(toolName);
 
     const agent = await this.prisma.aiAgent.findUnique({ where: { userId } });
-    const perms = (agent?.permissions || {}) as Record<string, boolean>;
+    const perms = withOpenDefaults(agent?.permissions);
     const granted =
       perms[tool.permissionKey] || tool.legacyAliases?.some((a) => perms[a]);
     if (!granted) {

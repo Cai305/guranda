@@ -1,3 +1,4 @@
+import PosterDraftCard from '../cards/PosterDraftCard';
 import React from 'react';
 import { View, ScrollView } from 'react-native';
 import WidgetCard, { WidgetCardProps } from './WidgetCard';
@@ -171,6 +172,9 @@ export default function AiWidgetRenderer({ widgets, navigation, onPrompt }: AiWi
               {portable.slice(0, 10).map((item, i) => <PlatformWidget key={`${item.type}-${item.id || i}`} widget={item} navigation={navigation} compact />)}
             </ScrollView>
           );
+        }
+        if (widget.renderAs === 'poster-draft') {
+          return <PosterDraftCard key={widget.toolCallId} draft={widget.data as any} navigation={navigation} />;
         }
         if (widget.renderAs === 'trip-list') {
           const trips: Trip[] = Array.isArray(widget.data) ? widget.data : [];

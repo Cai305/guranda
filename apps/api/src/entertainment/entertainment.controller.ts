@@ -119,6 +119,11 @@ export class EntertainmentController {
     return this.entertainmentService.giftTicket(req.user.userId, id, body);
   }
 
+  @Post('events/:id/remind')
+  remindMe(@Request() req: any, @Param('id') id: string) {
+    return this.entertainmentService.remindMe(req.user.userId, id);
+  }
+
   /** Return a lightweight shareable card for embedding in a chat message. */
   @Get('events/:id/share-card')
   getEventShareCard(@Param('id') id: string) {

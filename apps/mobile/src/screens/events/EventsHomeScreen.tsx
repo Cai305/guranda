@@ -42,7 +42,8 @@ export default function EventsHomeScreen({ navigation }: any) {
   const load = useCallback(async (cat: string) => {
     try {
       const params = cat !== 'All' ? `?category=${encodeURIComponent(cat)}` : '';
-      const res = await fetchApi(`/entertainment/events${params}`);
+      // Fresh each time, so an event you just hosted is there.
+      const res = await fetchApi(`/entertainment/events${params}`, { headers: { 'Cache-Control': 'no-cache' } });
       const data = await res.json();
       setEvents(Array.isArray(data) ? data : []);
     } catch {
@@ -196,6 +197,14 @@ export default function EventsHomeScreen({ navigation }: any) {
           <Text style={styles.heroLabel}>Live Events</Text>
           <Text style={styles.heroTitle}>Discover what's{'\n'}happening near you</Text>
           <Text style={styles.heroSub}>Book with your Guranda wallet</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('EventForm')}
+            accessibilityRole="button"
+            style={{ flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 6, marginTop: 12, backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}
+          >
+            <Ionicons name="add-circle" size={16} color="#047857" />
+            <Text style={{ color: '#047857', fontWeight: '800', fontSize: 12.5 }}>Host an event</Text>
+          </TouchableOpacity>
         </LinearGradient>
 
         {/* Search */}

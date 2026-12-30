@@ -11,21 +11,23 @@ import { CommonActions, StackActions } from '@react-navigation/native';
 export function returnWithResult(navigation: any, screenName: string, params: Record<string, unknown>): boolean {
   const state = navigation.getState();
 
-  // The screen may sit inside a tab or a nested stack, so search downwards.
-  const keyIn = (route: any): string | null => {
+  // The screen may sit inside a tab or a nested stack, so search downwards,
+  // remembering which navigator holds it.
+  const find = (route: any, navigatorKey: string): { source: string; target: string } | null => {
     const nested = route.state?.routes ?? [];
     for (let i = nested.length - 1; i >= 0; i -= 1) {
-      const key = keyIn(nested[i]);
-      if (key) return key;
+      const found = find(nested[i], route.state.key);
+      if (found) return found;
     }
-    return route.name === screenName ? route.key : null;
+    return route.name === screenName ? { source: route.key, target: navigatorKey } : null;
   };
 
   for (let i = state.index - 1; i >= 0; i -= 1) {
-    const key = keyIn(state.routes[i]);
-    if (!key) continue;
+    const found = find(state.routes[i], state.key);
+    if (!found) continue;
     navigation.dispatch(StackActions.pop(state.index - i));
-    navigation.dispatch({ ...CommonActions.setParams(params), source: key });
+    // Without naming the navigator, a nested screen never receives the result.
+    navigation.dispatch({ ...CommonActions.setParams(params), ...found });
     return true;
   }
   return false;

@@ -1,6 +1,6 @@
 import { Platform, Alert, Linking } from 'react-native';
 import { File, Paths } from 'expo-file-system';
-import type * as MediaLibraryType from 'expo-media-library';
+import type * as MediaLibraryType from 'expo-media-library/legacy';
 import * as Sharing from 'expo-sharing';
 
 // expo-media-library has no web implementation — its own module-level code
@@ -8,8 +8,9 @@ import * as Sharing from 'expo-sharing';
 // it's evaluated, which would crash the entire web bundle if imported
 // statically (this file is reachable from ChatScreen's import graph). Same
 // guard PosterResultScreen.tsx already uses.
+// The newer API's saveToLibraryAsync only throws, hence /legacy.
 const MediaLibrary: typeof MediaLibraryType | null =
-  Platform.OS !== 'web' ? require('expo-media-library') : null;
+  Platform.OS !== 'web' ? require('expo-media-library/legacy') : null;
 
 // Shared by MediaViewerModal (chat images/videos) and FileMiniCard (chat
 // documents) — both need "pull a remote URL onto the device" before they

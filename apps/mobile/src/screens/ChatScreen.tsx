@@ -30,6 +30,7 @@ import MiniAppProductPicker from '../components/MiniAppProductPicker';
 import MiniAppEventPicker from '../components/MiniAppEventPicker';
 import ProductMiniCard, { ProductCardData } from '../components/cards/ProductMiniCard';
 import EventMiniCard, { decodeEventCard } from '../components/cards/EventMiniCard';
+import PosterDraftCard, { decodePosterCard } from '../components/cards/PosterDraftCard';
 import LocationMiniCard, { encodeLocationCard, decodeLocationCard } from '../components/cards/LocationMiniCard';
 import ContactMiniCard, { ContactCardData, encodeContactCard, decodeContactCard } from '../components/cards/ContactMiniCard';
 import ProfileMiniCard, { decodeProfileCard } from '../components/cards/ProfileMiniCard';
@@ -865,6 +866,14 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
         else openRide(navigation, { intent: 'self' });
       },
     },
+    ...(['DIRECT', 'GROUP'].includes(String(roomType).toUpperCase()) && !sharedByUserId
+      ? [{
+          key: 'poster',
+          label: 'Poster',
+          renderIcon: () => <Ionicons name="color-wand-outline" size={30} color="#F97316" />,
+          onPress: () => { closeOtherPickers(); navigation.navigate('PosterCreator', { sendToChatId: roomId, sendToName: roomName }); },
+        }]
+      : []),
     {
       key: 'contact',
       label: 'Contact',
@@ -1159,6 +1168,7 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
     const moneyCard = item.content?.includes('__moneyCard') ? decodeMoneyCard(item.content) : null;
     const paymentRequestCard = item.content?.includes('__paymentRequestCard') ? decodePaymentRequestCard(item.content) : null;
     const rideCard = decodeRideCard(item.content, !!item.isAiGenerated);
+    const posterCard = decodePosterCard(item.content, !!item.isAiGenerated);
 
     const replyPreviewText = item.replyTo
       ? (parseVemojiMessage(item.replyTo.content) ? '🔥 Vemoji' : (item.replyTo.content || (item.replyTo.mediaUrl ? '📎 Attachment' : '')))
@@ -1168,6 +1178,17 @@ export default function ChatScreen({ route, navigation, onPrivacy }: any) {
       return (
         <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
           <RideChatCard card={rideCard} navigation={navigation} />
+          <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
+            {formatClockTime(item.createdAt)}
+          </Text>
+        </View>
+      );
+    }
+
+    if (posterCard) {
+      return (
+        <View style={[styles.productBubbleWrap, isMe ? styles.productBubbleMe : styles.productBubbleThem]}>
+          <PosterDraftCard draft={posterCard} navigation={navigation} target={{ sendToChatId: roomId, sendToName: roomName }} />
           <Text style={[styles.metaTime, { alignSelf: isMe ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
             {formatClockTime(item.createdAt)}
           </Text>

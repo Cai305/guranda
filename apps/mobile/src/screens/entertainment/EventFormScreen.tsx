@@ -38,9 +38,10 @@ interface PosterSectionProps {
   navigation: any;
   designedPosterUri?: string;
   clearDesignedPosterUri: () => void;
+  time: string;
 }
 
-function PosterSection({ posterUrl, onPosterUrl, eventId, title, category, venue, city, date, navigation, designedPosterUri, clearDesignedPosterUri }: PosterSectionProps) {
+function PosterSection({ posterUrl, onPosterUrl, eventId, title, category, venue, city, date, time, navigation, designedPosterUri, clearDesignedPosterUri }: PosterSectionProps) {
   const { theme } = useTheme();
   const { COLORS } = theme;
   const [uploading, setUploading]   = useState(false);
@@ -234,6 +235,16 @@ function PosterSection({ posterUrl, onPosterUrl, eventId, title, category, venue
           returnScreen: 'EventForm',
           returnParamKey: 'designedPosterUri',
           initialCategory: 'event',
+          // What's typed so far goes straight onto the templates.
+          eventId,
+          eventTitle: title.trim() || undefined,
+          eventCategory: category,
+          eventVenue: venue.trim(),
+          eventCity: city.trim(),
+          // Empty until there's a readable date.
+          eventStartsAt: Number.isNaN(Date.parse(`${date}T${time || '00:00'}:00`))
+            ? ''
+            : new Date(`${date}T${time || '00:00'}:00`).toISOString(),
         })}
         disabled={uploading || generating}
       >
@@ -633,6 +644,7 @@ export default function EventFormScreen({ navigation, route }: any) {
           venue={venue}
           city={city}
           date={date}
+          time={time}
           navigation={navigation}
           designedPosterUri={route?.params?.designedPosterUri}
           clearDesignedPosterUri={() => navigation.setParams({ designedPosterUri: undefined })}

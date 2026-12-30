@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
 import { defineTools } from '../tool-registry/define-tools';
 import { EntertainmentService } from './entertainment.service';
@@ -69,7 +69,7 @@ export class EntertainmentAiToolsProvider implements OnModuleInit {
             type: 'object',
             properties: {
               category: { type: 'string' },
-              city: { type: 'string' },
+              city: { type: 'string', description: 'Only when they name a town or city. Guranda is this app, not a place.' },
             },
           },
           permissionKey: 'entertainment.read',
@@ -92,6 +92,45 @@ export class EntertainmentAiToolsProvider implements OnModuleInit {
           sensitive: false,
           defaultGranted: true,
           handler: (ctx) => this.entertainment.myEvents(ctx.userId),
+          describeResult: (_i, output: any[]) =>
+            output.length === 0
+              ? 'They organise no events yet.'
+              : output
+                  .slice(0, 12)
+                  .map((e) => `${e.id}: ${e.title} — ${e.venue}, ${e.city} — ${formatWhen(e.startsAt)} — R${e.price} (${e.myRole})`)
+                  .join('\n'),
+        },
+        {
+          name: 'createEvent',
+          description:
+            'Publish a new event with tickets, hosted by the user. Ask for anything you are missing; never invent a date, venue or price. Requires approval.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              category: { type: 'string', enum: ['Festival', 'Comedy', 'Theatre', 'Sports'] },
+              venue: { type: 'string' },
+              city: { type: 'string' },
+              startsAt: { type: 'string', description: 'Start date and time, ISO 8601 with offset' },
+              price: { type: 'number', description: 'Rand per ticket, 0 if free' },
+              ticketsTotal: { type: 'number' },
+              description: { type: 'string' },
+            },
+            required: ['title', 'venue', 'city', 'startsAt', 'price'],
+          },
+          permissionKey: 'entertainment.write',
+          sensitive: true,
+          defaultGranted: false,
+          handler: (ctx, input) => {
+            if (!(new Date(input.startsAt).getTime() > Date.now())) {
+              throw new BadRequestException('The start has to be a real date and time in the future');
+            }
+            return this.entertainment.createEvent(ctx.userId, input);
+          },
+          describeAction: (input) =>
+            `Publish the event "${input.title}" at ${input.venue}, ${input.city} on ${formatWhen(new Date(input.startsAt))}, R${input.price} a ticket`,
+          describeResult: (_i, event: any) =>
+            `Published "${event.title}" at ${event.venue}, ${event.city} on ${formatWhen(event.startsAt)}, R${event.price} a ticket, ${event.ticketsTotal} tickets (eventId ${event.id}). People can now find it and buy tickets. Offer to design its poster.`,
         },
         {
           name: 'bookMovie',

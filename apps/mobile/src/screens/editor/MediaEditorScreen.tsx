@@ -4,12 +4,12 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
   ActivityIndicator,
   Alert,
   Platform,
   ScrollView,
 } from 'react-native';
+import { CANVAS_WIDTH } from './posterDraft';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -46,8 +46,6 @@ import {
 
 type Tool = 'none' | 'crop' | 'filters' | 'adjust' | 'background' | 'shapes' | 'stickers' | 'layers';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 export default function MediaEditorScreen({ navigation, route }: any) {
   const { theme } = useTheme();
   const [fontsLoaded] = useEditorFonts();
@@ -60,10 +58,13 @@ export default function MediaEditorScreen({ navigation, route }: any) {
     templateCategory,
     returnScreen,
     returnParamKey = 'editedImageUri',
+    sendToChatId,
+    sendToName,
+    eventId,
   } = route.params ?? {};
 
   const ratio = aspectRatio ?? (mode === 'poster' ? 4 / 5 : 1);
-  const canvasWidth = SCREEN_WIDTH - 32;
+  const canvasWidth = CANVAS_WIDTH;
   const canvasHeight = canvasWidth / ratio;
 
   const [imageUri, setImageUri] = useState<string | null>(initialImageUri);
@@ -273,11 +274,15 @@ export default function MediaEditorScreen({ navigation, route }: any) {
       if (Platform.OS === 'android' && !uri.startsWith('file://')) {
         finalUri = `file://${uri}`;
       }
+      // Route params end up in the address bar on web; a whole picture doesn't fit there.
+      if (Platform.OS === 'web' && uri.startsWith('data:')) {
+        finalUri = URL.createObjectURL(await (await fetch(uri)).blob());
+      }
       if (returnScreen) {
         const result = { [returnParamKey]: finalUri };
         if (!returnWithResult(navigation, returnScreen, result)) navigation.navigate(returnScreen, result);
       } else {
-        navigation.navigate('PosterResult', { imageUri: finalUri });
+        navigation.navigate('PosterResult', { imageUri: finalUri, sendToChatId, sendToName, eventId });
       }
     } catch (e) {
       Alert.alert('Export failed', e instanceof Error ? e.message : 'Please try again.');

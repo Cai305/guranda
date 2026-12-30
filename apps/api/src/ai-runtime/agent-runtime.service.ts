@@ -1,3 +1,4 @@
+import { withOpenDefaults } from '../tool-registry/open-defaults';
 import { Injectable, Inject, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { ToolRegistryService } from '../tool-registry/tool-registry.service';
@@ -116,7 +117,7 @@ export class AgentRuntimeService {
 
     const agent = await this.prisma.aiAgent.findUnique({ where: { userId } });
     if (!agent) throw new BadRequestException('AI agent not set up yet');
-    const perms = (agent.permissions || {}) as Record<string, boolean>;
+    const perms = withOpenDefaults(agent.permissions);
     const grantedKeys = Object.entries(perms)
       .filter(([, v]) => v)
       .map(([k]) => k);

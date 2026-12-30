@@ -52,10 +52,10 @@ describe('@ai in a chat', () => {
     expect(service.mentionsAi('@aisha are you in?')).toBe(false);
   });
 
-  it('can only propose a ride, and marks the reply as AI', async () => {
+  it('can only put drafts in the chat, and marks the reply as AI', async () => {
     const { service, llm, prisma } = setup();
     await service.reply('u1', 'c1', 'q1');
-    expect(llm.runTurn.mock.calls[0][0].tools.map((t: any) => t.name)).toEqual(['propose_ride']);
+    expect(llm.runTurn.mock.calls[0][0].tools.map((t: any) => t.name)).toEqual(['propose_ride', 'propose_poster']);
     expect(prisma.message.create.mock.calls[0][0].data).toMatchObject({ content: 'Hello!', isAiGenerated: true, replyToId: 'q1' });
   });
 
@@ -75,6 +75,21 @@ describe('@ai in a chat', () => {
     const card = JSON.parse(prisma.message.create.mock.calls[0][0].data.content);
     expect(card).toMatchObject({ __rideDraftCard: true, requesterId: 'u1', mode: 'self', person: null, pickup: null });
     expect(card.dropoff).toMatchObject({ lat: -26.1, lng: 28.05, address: 'Sandton City' });
+  });
+
+  it('posts a poster draft from what was said', async () => {
+    const { service, llm, prisma } = setup();
+    llm.runTurn.mockResolvedValue({
+      content: '',
+      toolCalls: [{ id: 't', name: 'propose_poster', input: { templateId: 'birthday-classic', texts: ['HAPPY 30TH', 'Thandi'] } }],
+    });
+    await service.reply('u1', 'c1', 'q1');
+    expect(JSON.parse(prisma.message.create.mock.calls[0][0].data.content)).toEqual({
+      __posterDraftCard: true,
+      templateId: 'birthday-classic',
+      texts: ['HAPPY 30TH', 'Thandi'],
+      aspect: 'portrait',
+    });
   });
 
   it('stops after ten questions from one person', async () => {
