@@ -62,7 +62,7 @@ export default function MyCarEnquiriesScreen({ navigation }: any) {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: SPACING.lg, gap: 12, paddingBottom: 40 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: theme.SPACING.lg, gap: 12, paddingBottom: 40 }}>
         {enquiries.length === 0 && (
           <Text style={styles.empty}>
             {loading ? 'Loading…' : "You haven't enquired about any cars yet — browse CarFind and send a seller a message."}

@@ -12,7 +12,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import PlatformWidget from '../components/widgets/PlatformWidget';
-import { decodePlatformWidget } from '../components/widgets/platformWidget';
+import { decodePlatformWidget } from '../components/widgets/platformWidgetData';
 
 function EntryMedia({ mediaUrl, mediaType, style }: { mediaUrl: string; mediaType?: string; style: any }) {
   const isVideo = mediaType === 'VIDEO';

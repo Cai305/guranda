@@ -155,7 +155,7 @@ export default function StokvelDetailScreen({ route, navigation }: any) {
         </TouchableOpacity>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: SPACING.lg, gap: 16, paddingBottom: 60 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: theme.SPACING.lg, gap: 16, paddingBottom: 60 }}>
         <View style={styles.walletCard}>
           <View style={styles.walletTopRow}>
             <Text style={styles.walletLabel}>STOKVEL WALLET</Text>

@@ -149,7 +149,7 @@ export default function FinanceHomeScreen({ navigation }: any) {
             </Text>
           </View>
         ) : (
-          <View style={{ paddingHorizontal: SPACING.lg, gap: 10 }}>
+          <View style={{ paddingHorizontal: theme.SPACING.lg, gap: 10 }}>
             {items.map(s => (
               <TouchableOpacity key={s.id} style={styles.card} activeOpacity={0.85} onPress={() => navigation.navigate('StokvelDetail', { stokvelId: s.id })}>
                 <View style={styles.cardIconWrap}>

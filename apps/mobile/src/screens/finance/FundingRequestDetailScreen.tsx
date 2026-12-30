@@ -122,7 +122,7 @@ export default function FundingRequestDetailScreen({ route, navigation }: any) {
         <View style={{ width: 30 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: SPACING.lg, gap: 16, paddingBottom: 60 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: theme.SPACING.lg, gap: 16, paddingBottom: 60 }}>
         <View style={styles.card}>
           <View style={styles.topRow}>
             <Text style={styles.amount}>{request.amountXrp} XRP</Text>

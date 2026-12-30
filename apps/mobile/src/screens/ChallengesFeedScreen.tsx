@@ -13,7 +13,7 @@ import { useThemedStyles } from '../theme/useThemedStyles';
 import { fetchApi } from '../utils/api';
 import { formatCurrency } from '../utils/format';
 import PlatformWidget from '../components/widgets/PlatformWidget';
-import { decodePlatformWidget } from '../components/widgets/platformWidget';
+import { decodePlatformWidget } from '../components/widgets/platformWidgetData';
 import { useAuth } from '../context/AuthContext';
 import GiftButton from '../components/gifts/GiftButton';
 

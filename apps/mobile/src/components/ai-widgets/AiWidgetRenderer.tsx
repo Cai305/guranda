@@ -6,7 +6,7 @@ import TripCard, { Trip } from './TripCard';
 import AnswerCard from './AnswerCard';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import PlatformWidget from '../widgets/PlatformWidget';
-import { PlatformWidgetData } from '../widgets/platformWidget';
+import { PlatformWidgetData } from '../widgets/platformWidgetData';
 import { formatCurrency } from '../../utils/format';
 
 export interface ToolWidget {

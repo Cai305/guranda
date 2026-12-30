@@ -10,7 +10,7 @@ import { CommentDto, PostDto } from '@mxit2/types';
 import { useAuth } from '../context/AuthContext';
 import PostMediaCarousel from '../components/PostMediaCarousel';
 import PlatformWidget from '../components/widgets/PlatformWidget';
-import { decodePlatformWidget } from '../components/widgets/platformWidget';
+import { decodePlatformWidget } from '../components/widgets/platformWidgetData';
 
 // ── Recursive comment-tree helpers ──────────────────────────────────────
 // Comments now nest to any depth (see posts.service.ts's buildCommentTree) —

@@ -78,7 +78,7 @@ export default function HealthAddLogScreen({ navigation }: any) {
         <View style={{ width: 30 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: SPACING.lg, gap: 20, paddingBottom: 100 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: theme.SPACING.lg, gap: 20, paddingBottom: 100 }}>
         <View>
           <Text style={styles.label}>Type</Text>
           <View style={styles.chipRow}>

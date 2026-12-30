@@ -171,7 +171,7 @@ export default function FriendsListScreen({ route, navigation }: any) {
       <FlatList
         data={friends}
         keyExtractor={(f) => f.friendshipId}
-        contentContainerStyle={{ paddingHorizontal: SPACING.lg, paddingBottom: 100 }}
+        contentContainerStyle={{ paddingHorizontal: theme.SPACING.lg, paddingBottom: 100 }}
         renderItem={({ item }) => (
           <TouchableOpacity
             style={styles.friendRow}
@@ -193,7 +193,7 @@ export default function FriendsListScreen({ route, navigation }: any) {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
-          <View style={{ alignItems: 'center', padding: SPACING.xl }}>
+          <View style={{ alignItems: 'center', padding: theme.SPACING.xl }}>
             {loading ? <ActivityIndicator color={COLORS.primary} /> : <Text style={{ color: COLORS.textMuted }}>No friends yet — add one above.</Text>}
           </View>
         }

@@ -99,7 +99,7 @@ export default function PlaylistsScreen({ navigation }: any) {
           data={playlists}
           keyExtractor={p => p.id}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={COLORS.primary} />}
-          contentContainerStyle={{ paddingHorizontal: SPACING.lg, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: theme.SPACING.lg, paddingTop: 8 }}
           renderItem={({ item }) => (
             <TouchableOpacity style={styles.playlistRow} onPress={() => navigation.navigate('PlaylistDetail', { playlistId: item.id, playlistName: item.name })}>
               <View style={styles.playlistThumb}>

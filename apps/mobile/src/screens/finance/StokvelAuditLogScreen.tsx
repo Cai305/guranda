@@ -59,7 +59,7 @@ export default function StokvelAuditLogScreen({ route, navigation }: any) {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ padding: SPACING.lg, gap: 10, paddingBottom: 40 }}
+          contentContainerStyle={{ padding: theme.SPACING.lg, gap: 10, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={COLORS.primary} />}
         >
           {logs.length === 0 ? (

@@ -57,7 +57,7 @@ export default function EventTicketsScreen({ navigation, route }: any) {
         <View style={{ width: 30 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: SPACING.lg, gap: 16, paddingBottom: 40 }}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: theme.SPACING.lg, gap: 16, paddingBottom: 40 }}>
         <Text style={styles.subMeta}>{booking.event.venue}, {booking.event.city}</Text>
         <Text style={styles.subMeta}>{new Date(booking.event.startsAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</Text>
 

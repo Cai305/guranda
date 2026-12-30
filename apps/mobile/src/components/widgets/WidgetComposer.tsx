@@ -3,7 +3,7 @@ import { Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'reac
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { PlatformWidgetData, PlatformWidgetType } from './platformWidget';
+import { PlatformWidgetData, PlatformWidgetType } from './platformWidgetData';
 
 const types: { type: PlatformWidgetType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { type: 'product', label: 'Product', icon: 'bag-handle' }, { type: 'flight', label: 'Flight', icon: 'airplane' },

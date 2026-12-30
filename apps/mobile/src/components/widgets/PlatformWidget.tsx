@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
-import { PlatformWidgetData, PlatformWidgetType } from './platformWidget';
+import { PlatformWidgetData, PlatformWidgetType } from './platformWidgetData';
 
 const presentation: Record<PlatformWidgetType, { icon: keyof typeof Ionicons.glyphMap; label: string }> = {
   product: { icon: 'bag-handle', label: 'Product' },
