@@ -104,9 +104,9 @@ export default function ChallengeCard({ challenge, onPress, style }: { challenge
     <TouchableOpacity style={[styles.card, style]} activeOpacity={0.88} onPress={onPress}>
       <View style={styles.cover}>
         {challenge.coverImageUrl ? (
-          <Image source={{ uri: challenge.coverImageUrl }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+          <Image source={{ uri: challenge.coverImageUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
-          <LinearGradient colors={grad} style={StyleSheet.absoluteFillObject}>
+          <LinearGradient colors={grad} style={StyleSheet.absoluteFill}>
             <View style={styles.coverIcon}>
               <Ionicons name={(CATEGORY_ICON[challenge.category] ?? 'star') as any} size={32} color="rgba(255,255,255,0.55)" />
             </View>
