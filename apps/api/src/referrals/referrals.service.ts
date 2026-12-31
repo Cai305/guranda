@@ -63,7 +63,7 @@ export class ReferralsService {
       this.prisma.transaction.create({
         data: { walletId: wallet.id, type: 'RECEIVE', status: 'SUCCESS', amount: referral.rewardAmount },
       }),
-      this.prisma.referral.update({ where: { refereeId }, data: { rewardStatus: 'paid' } }),
+      this.prisma.referral.update({ where: { refereeId, rewardStatus: { not: 'paid' } }, data: { rewardStatus: 'paid' } }),
     ]);
   }
 }

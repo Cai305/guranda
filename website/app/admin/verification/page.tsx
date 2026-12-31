@@ -86,7 +86,7 @@ export default function VerificationPage() {
       <div>
         <h2 className="text-2xl font-bold text-white">Account Verification</h2>
         <p className="text-white/40 text-sm mt-0.5">
-          ID-only submissions auto-approve. Business or certificate claims land here for manual review.
+          Every submission waits here. Check that the ID photo matches the name and number before approving.
         </p>
       </div>
 

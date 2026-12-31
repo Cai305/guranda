@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { WalletsService } from './wallets.service';
 import { EventBusService } from '../events/event-bus.service';
@@ -75,7 +75,12 @@ export class FinancialEngineService {
     const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
     if (!wallet) throw new BadRequestException('Wallet not found');
     const hold = await this.wallets.holdFunds(wallet.id, amount, reason);
-    return this.wallets.captureHold(hold.id);
+    try {
+      return await this.wallets.captureHold(hold.id);
+    } catch (error) {
+      await this.wallets.releaseHold(hold.id).catch(() => {}); // don't leave the money reserved
+      throw error;
+    }
   }
 
   /**
@@ -208,7 +213,7 @@ export class FinancialEngineService {
 
     if (!accept) {
       const declined = await this.prisma.paymentRequest.update({
-        where: { id: requestId },
+        where: { id: requestId, status: 'PENDING' },
         data: { status: 'DECLINED', respondedAt: new Date() },
       });
       await this.prisma.event.create(
@@ -222,12 +227,24 @@ export class FinancialEngineService {
     const requesterUser = await this.prisma.user.findUnique({ where: { id: request.requesterId }, select: { username: true } });
     if (!requesterUser) throw new NotFoundException('Requester no longer exists');
 
-    await this.wallets.sendMasheleni(responderId, requesterUser.username, String(request.amount));
-
-    const paid = await this.prisma.paymentRequest.update({
-      where: { id: requestId },
+    // Take the request before moving money, so two taps (or two devices)
+    // cannot both pay it. If the transfer fails it goes back to pending.
+    const claim = await this.prisma.paymentRequest.updateMany({
+      where: { id: requestId, status: 'PENDING' },
       data: { status: 'PAID', respondedAt: new Date() },
     });
+    if (!claim.count) throw new ConflictException('This request has already been answered');
+    try {
+      await this.wallets.sendMasheleni(responderId, requesterUser.username, String(request.amount));
+    } catch (error) {
+      await this.prisma.paymentRequest.updateMany({
+        where: { id: requestId, status: 'PAID' },
+        data: { status: 'PENDING', respondedAt: null },
+      });
+      throw error;
+    }
+
+    const paid = await this.prisma.paymentRequest.findUnique({ where: { id: requestId } });
     await this.prisma.event.create(
       this.eventBus.write('payment.request.paid', request.requesterId, { requestId, amount: request.amount }),
     ).catch(() => {});

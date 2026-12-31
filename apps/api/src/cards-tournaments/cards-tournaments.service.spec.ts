@@ -13,7 +13,7 @@ function makePrismaMock(db: FakeDb) {
   let entryCounter = 0;
   let tournamentCounter = 0;
 
-  return {
+  const mock = {
     cardTournament: {
       create: jest.fn(async ({ data }: any) => {
         const id = `t${++tournamentCounter}`;
@@ -34,6 +34,12 @@ function makePrismaMock(db: FakeDb) {
         const updated = { ...t, ...data };
         db.tournaments.set(where.id, updated);
         return updated;
+      }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const t = db.tournaments.get(where.id);
+        if (!t || t.status === where.status?.not) return { count: 0 };
+        db.tournaments.set(where.id, { ...t, ...data });
+        return { count: 1 };
       }),
     },
     cardTournamentEntry: {
@@ -78,8 +84,16 @@ function makePrismaMock(db: FakeDb) {
     transaction: {
       create: jest.fn(async () => ({})),
     },
-    $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
+    ludoProfile: {
+      upsert: jest.fn(async () => ({ coins: 1000 })),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      update: jest.fn(async () => ({})),
+    },
+    $transaction: jest.fn(async (work: any): Promise<any> =>
+      typeof work === 'function' ? work(mock) : Promise.all(work),
+    ),
   };
+  return mock;
 }
 
 function makeCardsMock(db: FakeDb) {

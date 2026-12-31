@@ -2,6 +2,7 @@ import { Injectable, Inject, forwardRef, BadRequestException, NotFoundException 
 import { PrismaService } from '../prisma.service';
 import { CardsService, CardGameMode } from '../cards/cards.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { addCoins, chargeCoins, parseStake, MAX_ENTRY } from '../common/play-coins';
 
 interface Matchup {
   entryAId: string;
@@ -18,6 +19,9 @@ function shuffled<T>(arr: T[]): T[] {
   }
   return copy;
 }
+
+/** The most a free or cheap tournament may award; bigger prizes need the entry fees to cover them. */
+const HOUSE_PRIZE = 500;
 
 // Badge utility (product decision, 2026-09: "give more badges utility" —
 // beyond the existing gift-send discount, tie real perks to real badges).
@@ -57,8 +61,15 @@ export class CardsTournamentsService {
     entryFee = 0,
     prizePool = 0,
   ) {
+    const fee = parseStake(entryFee, MAX_ENTRY);
+    const prize = Math.floor(Number(prizePool) || 0);
+    // Coins are play money, but an organiser still may not invent a huge prize.
+    const limit = Math.max(HOUSE_PRIZE, fee * maxPlayers);
+    if (prize < 0 || prize > limit) {
+      throw new BadRequestException(`The prize for this tournament can be at most ${limit} coins`);
+    }
     return this.prisma.cardTournament.create({
-      data: { createdById, mode, name, maxPlayers, entryFee, prizePool, status: 'registration' },
+      data: { createdById, mode, name, maxPlayers, entryFee: fee, prizePool: prize, status: 'registration' },
     });
   }
 
@@ -87,25 +98,16 @@ export class CardsTournamentsService {
     if (tournament.entries.length >= tournament.maxPlayers) throw new BadRequestException('Tournament is full');
     if (tournament.entries.some((e) => e.userId === userId)) throw new BadRequestException('Already registered');
 
-    if (tournament.entryFee > 0) {
-      const discount = await this.cardSharkDiscount(userId);
-      const fee = Math.round(tournament.entryFee * (1 - discount) * 100) / 100;
-      const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
-      if (!wallet || Number(wallet.balanceMasheleni) < fee) {
-        throw new BadRequestException('Not enough Rand for the entry fee');
-      }
-      await this.prisma.$transaction([
-        this.prisma.wallet.update({
-          where: { id: wallet.id },
-          data: { balanceMasheleni: { decrement: fee } },
-        }),
-        this.prisma.transaction.create({
-          data: { walletId: wallet.id, type: 'PAYMENT', status: 'SUCCESS', amount: -fee },
-        }),
-      ]);
-    }
-
-    return this.prisma.cardTournamentEntry.create({ data: { tournamentId, userId } });
+    const discount = tournament.entryFee > 0 ? await this.cardSharkDiscount(userId) : 0;
+    const fee = Math.round(tournament.entryFee * (1 - discount));
+    // Fee and entry together: a failed or repeated registration costs nothing.
+    return this.prisma.$transaction(async (tx) => {
+      await chargeCoins(tx, userId, fee);
+      return tx.cardTournamentEntry.create({ data: { tournamentId, userId } });
+    }).catch((error) => {
+      if (error?.code === 'P2002') throw new BadRequestException('Already registered');
+      throw error;
+    });
   }
 
   async startTournament(tournamentId: string, requesterId: string) {
@@ -250,37 +252,27 @@ export class CardsTournamentsService {
     await this.startRound(tournament, winners, round.roundNumber + 1);
   }
 
-  private async finishTournament(tournament: { id: string; prizePool: number }, winnerEntryId: string) {
-    await this.prisma.cardTournament.update({ where: { id: tournament.id }, data: { status: 'completed' } });
+  private async finishTournament(tournament: { id: string; prizePool: number; entryFee?: number }, winnerEntryId: string) {
+    // Only the call that completes the tournament pays the prize.
+    const completed = await this.prisma.cardTournament.updateMany({
+      where: { id: tournament.id, status: { not: 'completed' } },
+      data: { status: 'completed' },
+    });
+    if (!completed.count) return;
     await this.prisma.cardTournamentEntry.update({ where: { id: winnerEntryId }, data: { placement: 1 } });
 
     const winnerEntry = await this.prisma.cardTournamentEntry.findUnique({ where: { id: winnerEntryId } });
-
-    if (tournament.prizePool > 0) {
-      if (winnerEntry) {
-        const wallet = await this.prisma.wallet.findUnique({ where: { userId: winnerEntry.userId } });
-        if (wallet) {
-          await this.prisma.$transaction([
-            this.prisma.wallet.update({
-              where: { id: wallet.id },
-              data: { balanceMasheleni: { increment: tournament.prizePool } },
-            }),
-            this.prisma.transaction.create({
-              data: { walletId: wallet.id, type: 'RECEIVE', status: 'SUCCESS', amount: tournament.prizePool },
-            }),
-          ]);
-        }
-      }
-    }
+    const full = await this.prisma.cardTournament.findUnique({ where: { id: tournament.id }, include: { entries: true } });
+    const collected = (full?.entryFee ?? 0) * (full?.entries?.length ?? 0);
+    const prize = Math.floor(Math.min(tournament.prizePool, Math.max(HOUSE_PRIZE, collected)));
+    if (winnerEntry) await addCoins(this.prisma, winnerEntry.userId, prize);
 
     if (winnerEntry) {
       await this.notifications.create(
         winnerEntry.userId,
         'tournament.won',
         'Tournament champion!',
-        tournament.prizePool > 0
-          ? `You won the tournament and R${tournament.prizePool}!`
-          : "You won the tournament!",
+        prize > 0 ? `You won the tournament and ${prize} coins!` : 'You won the tournament!',
         { tournamentId: tournament.id },
       );
     }

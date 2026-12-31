@@ -55,9 +55,9 @@ export class VerificationService {
   }
 
   // Submits (or re-submits) the ID + optional business/certificate documents.
-  // Simple individual submissions (no business, no certificates) are
-  // auto-approved. Anything claiming a business or certificates goes to
-  // PENDING for manual admin review, since those need document checks —
+  // Every submission waits for a person to check it (approve / reject below):
+  // nothing here can tell a real ID from any photo, and verification is what
+  // unlocks sending money.
   // but an admin can also approve/reject any submission by hand regardless.
   async submit(
     userId: string,
@@ -101,12 +101,6 @@ export class VerificationService {
       );
     }
 
-    const needsManualReview =
-      Boolean(dto.business) || Boolean(dto.certificates?.length);
-    const status = needsManualReview
-      ? VerificationStatus.PENDING
-      : VerificationStatus.VERIFIED;
-
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.verification.update({
         where: { userId },
@@ -116,10 +110,10 @@ export class VerificationService {
           idDocumentUrl: dto.idDocumentUrl,
           hasBusiness: Boolean(dto.business),
           isGraduate: Boolean(dto.certificates?.length),
-          status,
+          status: VerificationStatus.PENDING,
           submittedAt: new Date(),
-          reviewedAt: needsManualReview ? null : new Date(),
-          reviewedBy: needsManualReview ? null : 'auto',
+          reviewedAt: null,
+          reviewedBy: null,
           rejectionReason: null,
         },
       });

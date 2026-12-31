@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import * as crypto from 'crypto';
+import { reservedRand } from '../common/money-guards';
 
 @Injectable()
 export class LearningService {
@@ -121,7 +122,7 @@ export class LearningService {
           data: { courseId, studentId: userId },
         }),
         this.prisma.wallet.update({
-          where: { userId },
+          where: { userId, balanceMasheleni: { gte: Number(course.price) + (await reservedRand(this.prisma, { userId })) } },
           data: { balanceMasheleni: { decrement: course.price } },
         }),
         this.prisma.transaction.create({
@@ -347,7 +348,7 @@ export class LearningService {
         include: { tutor: true },
       }),
       this.prisma.wallet.update({
-        where: { userId: studentId },
+        where: { userId: studentId, balanceMasheleni: { gte: Number(fee) + (await reservedRand(this.prisma, { userId: studentId })) } },
         data: { balanceMasheleni: { decrement: fee } },
       }),
       this.prisma.transaction.create({

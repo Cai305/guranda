@@ -1414,6 +1414,7 @@ model PoolGame {
   balls       Json // Ball[]
   state       Json // { turn, groups, openTable, winner, winReason, message, shotsTaken }
   wager       Float    @default(0)
+  coinStake   Int      @default(0) // play coins held for this game; 0 once paid out
   status      String   @default("active") // 'active' | 'finished'
   createdById String
   createdBy   User     @relation(fields: [createdById], references: [id])
@@ -2612,6 +2613,7 @@ model WordBattleGame {
   status      String         @default("active") // 'active' | 'finished'
   winnerSeat  Int?
   wager       Float          @default(0)
+  coinStake   Int            @default(0) // play coins held for this game; 0 once paid out
   createdById String
   createdBy   User           @relation(fields: [createdById], references: [id])
   createdAt   DateTime       @default(now())

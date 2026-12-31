@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useCallback, useState, useEffect } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,7 +11,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
 const MODES: { key: WordBattleMode; label: string; emoji: string; blurb: string; screen: string; gradient: [string, string] }[] = [
@@ -39,12 +39,12 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
   const [searching, setSearching] = useState(false);
   const [startingAI, setStartingAI] = useState(false);
 
-  useEffect(() => {
-    fetchApi('/wallets/me')
+  useFocusEffect(useCallback(() => {
+    fetchApi('/ludo/me', { headers: { 'Cache-Control': 'refresh' } })
       .then(res => (res.ok ? res.json() : null))
-      .then(w => w && setBalance(Math.floor(w.balanceMasheleni)))
+      .then(profile => profile && setBalance(profile.coins))
       .catch(() => {});
-  }, []);
+  }, []));
 
   useEffect(() => {
     const sock = gameSocket('wordbattle');
@@ -53,12 +53,16 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
     sock.on('game_created', (data: { gameId: string }) => {
       setStartingAI(false);
       const active = MODES.find(m => m.key === mode)!;
-      navigation.navigate(active.screen, { gameId: data.gameId, wager });
+      navigation.navigate(active.screen, { gameId: data.gameId });
     });
     sock.on('match_found', (data: { gameId: string }) => {
       setSearching(false);
       const active = MODES.find(m => m.key === mode)!;
-      navigation.navigate(active.screen, { gameId: data.gameId, wager: 0 });
+      navigation.navigate(active.screen, { gameId: data.gameId });
+    });
+    sock.on('start_failed', (data: { message: string }) => {
+      setStartingAI(false);
+      Alert.alert('Could not start', data.message);
     });
 
     return () => { sock.disconnect(); };
@@ -72,7 +76,7 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
   const playVsAI = () => {
     if (!socket || !user || busy) return;
     setStartingAI(true);
-    socket.emit('start_ai_game', { mode, userId: user.userId, displayName, difficulty });
+    socket.emit('start_ai_game', { mode, userId: user.userId, displayName, difficulty, wager });
   };
 
   const findOnline = () => {
@@ -192,7 +196,7 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
         </View>
 
         <Text style={styles.sectionLabel}>
-          WAGER {balance !== null ? `· BALANCE ${formatCurrency(balance)}` : ''}
+          STAKE VS AI {balance !== null ? `· YOU HAVE ${balance} COINS` : ''}
         </Text>
         <View style={styles.wagerRow}>
           {WAGERS.map(w => (
@@ -203,7 +207,7 @@ export default function WordBattleLobbyScreen({ navigation }: any) {
               disabled={busy}
             >
               <Text style={[styles.wagerText, wager === w && { color: '#1A1200' }]}>
-                {w === 0 ? 'For fun' : formatCurrency(w)}
+                {w === 0 ? 'For fun' : `${w} coins`}
               </Text>
             </TouchableOpacity>
           ))}

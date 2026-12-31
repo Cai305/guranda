@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { VerificationService } from '../verification/verification.service';
+import { reservedRand } from '../common/money-guards';
 
 // Guranda Property: any user can be an estate agent. Agents list homes and
 // commercial spaces, assign tenants, track rent, and issue receipts and
@@ -274,35 +275,21 @@ export class PropertyService {
     const count = await this.prisma.rentPayment.count();
     const receiptNo = `LOS-${period.replace('-', '')}-${String(count + 1).padStart(4, '0')}`;
 
-    const [, , , , payment] = await this.prisma.$transaction([
-      this.prisma.wallet.update({
-        where: { id: tenantWallet.id },
+    const payment = await this.prisma.$transaction(async (tx) => {
+      // Lock the tenancy, then look again: two taps must not pay the same month twice.
+      await tx.$queryRaw`SELECT id FROM "Tenancy" WHERE id = ${tenancyId} FOR UPDATE`;
+      if (await tx.rentPayment.findFirst({ where: { tenancyId, period } })) {
+        throw new BadRequestException(`Rent for ${period} is already paid`);
+      }
+      await tx.wallet.update({
+        where: { id: tenantWallet.id, balanceMasheleni: { gte: amount + (await reservedRand(tx, { id: tenantWallet.id })) } },
         data: { balanceMasheleni: { decrement: amount } },
-      }),
-      this.prisma.wallet.update({
-        where: { id: agentWallet.id },
-        data: { balanceMasheleni: { increment: amount } },
-      }),
-      this.prisma.transaction.create({
-        data: {
-          walletId: tenantWallet.id,
-          amount: -amount,
-          type: 'PAYMENT',
-          status: 'SUCCESS',
-        },
-      }),
-      this.prisma.transaction.create({
-        data: {
-          walletId: agentWallet.id,
-          amount,
-          type: 'RECEIVE',
-          status: 'SUCCESS',
-        },
-      }),
-      this.prisma.rentPayment.create({
-        data: { tenancyId, amount, period, receiptNo },
-      }),
-    ]);
+      });
+      await tx.wallet.update({ where: { id: agentWallet.id }, data: { balanceMasheleni: { increment: amount } } });
+      await tx.transaction.create({ data: { walletId: tenantWallet.id, amount: -amount, type: 'PAYMENT', status: 'SUCCESS' } });
+      await tx.transaction.create({ data: { walletId: agentWallet.id, amount, type: 'RECEIVE', status: 'SUCCESS' } });
+      return tx.rentPayment.create({ data: { tenancyId, amount, period, receiptNo } });
+    });
 
     return { success: true, payment, receiptNo };
   }

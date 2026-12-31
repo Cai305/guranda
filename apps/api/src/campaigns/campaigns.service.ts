@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { CreateCampaignDto } from './dto/create-campaign.dto';
 import { getDisplayedReputation, levelRank } from '../users/reputation.util';
 import { FranchisesService } from '../franchises/franchises.service';
+import { reservedRand } from '../common/money-guards';
 
 // Money-on-approval, no escrow — identical pattern to
 // ChallengeSponsorshipService: nothing is charged when a campaign is
@@ -236,13 +237,13 @@ export class CampaignsService {
       }
       await this.prisma.$transaction([
         this.prisma.wallet.update({
-          where: { id: wallet.id },
+          where: { id: wallet.id, balanceMasheleni: { gte: Number(campaign.budget) + (await reservedRand(this.prisma, { id: wallet.id })) } },
           data: { balanceMasheleni: { decrement: campaign.budget } },
         }),
         this.prisma.transaction.create({
           data: { walletId: wallet.id, amount: campaign.budget, type: 'CAMPAIGN_SPONSORSHIP', status: 'SUCCESS' },
         }),
-        this.prisma.campaign.update({ where: { id: campaignId }, data: { status: 'ACTIVE' } }),
+        this.prisma.campaign.update({ where: { id: campaignId, status: 'PENDING' }, data: { status: 'ACTIVE' } }),
       ]);
     } else {
       await this.prisma.campaign.update({ where: { id: campaignId }, data: { status: 'ACTIVE' } });

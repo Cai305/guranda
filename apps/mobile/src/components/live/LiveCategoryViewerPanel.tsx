@@ -411,7 +411,7 @@ function SportsViewer({ state, run, error, busy, success, setSuccess }: any) {
       {prediction && prediction.status === 'OPEN' && (
         <View style={{ marginTop: 10 }}>
           <Text style={styles.itemName}>{prediction.question}</Text>
-          <TextInput style={styles.input} placeholder="Stake (R)" placeholderTextColor={COLORS.textMuted} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" />
+          <TextInput style={styles.input} placeholder="Stake in play coins" placeholderTextColor={COLORS.textMuted} value={amount} onChangeText={setAmount} keyboardType="number-pad" />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity
               style={styles.actionBtn}

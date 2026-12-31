@@ -9,7 +9,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
@@ -101,7 +100,7 @@ export default function BoggleScreen({ navigation, route }: any) {
     },
     backToLobbyText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
   }));
-  const { gameId, wager = 0 } = route.params || {};
+  const { gameId } = route.params || {};
   const { user } = useAuth();
   const [game, setGame] = useState<WordBattleGameDto | null>(null);
   const [path, setPath] = useState<number[]>([]);
@@ -109,7 +108,6 @@ export default function BoggleScreen({ navigation, route }: any) {
   const [error, setError] = useState('');
   const [remaining, setRemaining] = useState(0);
   const socketRef = useRef<Socket | null>(null);
-  const settled = useRef(false);
 
   useEffect(() => {
     fetchApi(`/word-battle/${gameId}`)
@@ -123,24 +121,13 @@ export default function BoggleScreen({ navigation, route }: any) {
     sock.on('game_updated', (g: WordBattleGameDto) => setGame(g));
     sock.on('invalid_action', (d: { reason: string }) => setError(d.reason));
 
-    if (wager > 0) {
-      fetchApi('/word-battle/wager', { method: 'POST', body: JSON.stringify({ action: 'stake', amount: wager }) }).catch(() => {});
-    }
-
     return () => { sock.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
   const mySeat = game ? game.seats.findIndex(s => s.userId === user?.userId) : -1;
-
-  useEffect(() => {
-    if (!game || game.status !== 'finished' || settled.current) return;
-    settled.current = true;
-    if (wager > 0 && game.winnerSeat === mySeat) {
-      fetchApi('/word-battle/wager', { method: 'POST', body: JSON.stringify({ action: 'win', amount: wager }) }).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game?.status]);
+  // Play coins the server took for this game; it also pays the winner.
+  const wager: number = (game as any)?.wager ?? 0;
 
   useEffect(() => {
     if (!game) return;
@@ -204,7 +191,7 @@ export default function BoggleScreen({ navigation, route }: any) {
             label: 'Boggle',
             icon: 'text',
             gradient: GRADIENTS.emerald,
-            route: { name: 'Boggle', params: { gameId, wager } },
+            route: { name: 'Boggle', params: { gameId } },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Boggle</Text>
@@ -288,7 +275,7 @@ export default function BoggleScreen({ navigation, route }: any) {
             <Text style={styles.resultSub}>{state.scores[mySeat]} — {state.scores[oppSeat]}</Text>
             {wager > 0 && (
               <Text style={styles.resultWager}>
-                {game.winnerSeat === mySeat ? `+${formatCurrency(wager * 2)}` : game.winnerSeat === null ? 'Wager refunded' : `-${formatCurrency(wager)}`}
+                {game.winnerSeat === mySeat ? `+${wager * 2} coins` : game.winnerSeat === null ? 'Stake returned' : `-${wager} coins`}
               </Text>
             )}
             <View style={styles.revealList}>

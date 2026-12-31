@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -9,7 +10,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import type { PoolDifficulty } from '../../games/pool/ai';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
@@ -31,12 +31,12 @@ export default function PoolLobbyScreen({ navigation }: any) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [searching, setSearching] = useState(false);
 
-  useEffect(() => {
-    fetchApi('/wallets/me')
+  useFocusEffect(useCallback(() => {
+    fetchApi('/ludo/me', { headers: { 'Cache-Control': 'refresh' } })
       .then(res => (res.ok ? res.json() : null))
-      .then(w => w && setBalance(Math.floor(w.balanceMasheleni)))
+      .then(profile => profile && setBalance(profile.coins))
       .catch(() => {});
-  }, []);
+  }, []));
 
   useEffect(() => {
     const sock = gameSocket('pool');
@@ -163,7 +163,7 @@ export default function PoolLobbyScreen({ navigation }: any) {
           <Text style={styles.heroTitle}>Rack 'em up</Text>
           <Text style={styles.heroSub}>
             Classic 8-ball: pot your group, sink the eight, don't scratch.
-            Wager Rand from your wallet for double-or-nothing stakes.
+            Stake play coins against the computer for double-or-nothing.
           </Text>
         </LinearGradient>
 
@@ -182,7 +182,7 @@ export default function PoolLobbyScreen({ navigation }: any) {
         </View>
 
         <Text style={styles.sectionLabel}>
-          WAGER {balance !== null ? `· BALANCE ${formatCurrency(balance)}` : ''}
+          STAKE {balance !== null ? `· YOU HAVE ${balance} COINS` : ''}
         </Text>
         <View style={styles.wagerRow}>
           {WAGERS.map(w => (
@@ -192,14 +192,14 @@ export default function PoolLobbyScreen({ navigation }: any) {
               onPress={() => setWager(w)}
             >
               <Text style={[styles.wagerText, wager === w && { color: '#04291B' }]}>
-                {w === 0 ? 'For fun' : formatCurrency(w)}
+                {w === 0 ? 'For fun' : `${w} coins`}
               </Text>
             </TouchableOpacity>
           ))}
         </View>
         <Text style={styles.wagerHint}>
           {wager > 0
-            ? `Win to take ${formatCurrency(wager * 2)} back — lose and the house keeps your stake.`
+            ? `Win to get ${wager * 2} coins back — lose and your stake is gone.`
             : 'No stakes — just bragging rights.'}
         </Text>
 

@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
+import { addCoins, chargeCoins, parseStake } from '../common/play-coins';
 import { WordBattleMode, WordBattleDifficulty } from '@mxit2/types';
 import * as wordleRules from './rules/wordle';
 import * as boggleRules from './rules/boggle';
@@ -65,7 +67,9 @@ export class WordBattleService {
     mode: WordBattleMode,
     players: SeatInput[],
     createdById: string,
-    wager = 0,
+    /** Play coins already taken from the creator for this game (vs the computer only). */
+    stake = 0,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     const seats = players.map((p, i) => ({
       seatIndex: i,
@@ -75,13 +79,14 @@ export class WordBattleService {
       difficulty: p.difficulty,
     }));
     const state = this.createStateForMode(mode);
-    return this.prisma.wordBattleGame.create({
+    return db.wordBattleGame.create({
       data: {
         mode,
         seats: seats as any,
         state: state as any,
         status: 'active',
-        wager,
+        wager: stake,
+        coinStake: stake,
         createdById,
       },
     });
@@ -94,15 +99,41 @@ export class WordBattleService {
     difficulty: WordBattleDifficulty,
     wager = 0,
   ) {
-    return this.createGame(
-      mode,
-      [
-        { userId, displayName, isAI: false },
-        { userId: null, displayName: AI_NAME, isAI: true, difficulty },
-      ],
-      userId,
-      wager,
-    );
+    const stake = parseStake(wager);
+    // The coins and the game are saved together: no game without a stake, no stake without a game.
+    return this.prisma.$transaction(async (tx) => {
+      await chargeCoins(tx, userId, stake);
+      return this.createGame(
+        mode,
+        [
+          { userId, displayName, isAI: false },
+          { userId: null, displayName: AI_NAME, isAI: true, difficulty },
+        ],
+        userId,
+        stake,
+        tx,
+      );
+    });
+  }
+
+  /** Pays out a finished game's stake, once: double for winning, returned on a draw. */
+  private async settleStake<T extends { id: string; status: string; winnerSeat: number | null; coinStake: number; seats: unknown }>(
+    game: T,
+  ): Promise<T> {
+    if (game.status !== 'finished' || !game.coinStake) return game;
+    const seats = game.seats as SeatInput[];
+    const player = seats.find((s) => !s.isAI)?.userId;
+    if (!player) return game;
+    const won = game.winnerSeat !== null && seats[game.winnerSeat]?.userId === player;
+    const payout = game.winnerSeat === null ? game.coinStake : won ? game.coinStake * 2 : 0;
+    await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.wordBattleGame.updateMany({
+        where: { id: game.id, coinStake: { gt: 0 } },
+        data: { coinStake: 0 },
+      });
+      if (claim.count) await addCoins(tx, player, payout);
+    });
+    return game;
   }
 
   async getGame(gameId: string) {
@@ -149,7 +180,7 @@ export class WordBattleService {
         winnerSeat,
       },
     });
-    return { game: updated };
+    return { game: await this.settleStake(updated) };
   }
 
   async playWordleAITurn(gameId: string) {
@@ -170,16 +201,15 @@ export class WordBattleService {
     const { state: newState } = wordleRules.applyGuess(state, aiSeat, guess);
     const roundOver = wordleRules.isRoundOver(newState, seats.length);
     const winnerSeat = roundOver ? wordleRules.determineWinner(newState) : null;
-    return {
-      game: await this.prisma.wordBattleGame.update({
-        where: { id: gameId },
-        data: {
-          state: newState as any,
-          status: roundOver ? 'finished' : 'active',
-          winnerSeat,
-        },
-      }),
-    };
+    const updated = await this.prisma.wordBattleGame.update({
+      where: { id: gameId },
+      data: {
+        state: newState as any,
+        status: roundOver ? 'finished' : 'active',
+        winnerSeat,
+      },
+    });
+    return { game: await this.settleStake(updated) };
   }
 
   // ---- Boggle ----
@@ -241,10 +271,11 @@ export class WordBattleService {
         : finalState.scores[0] > finalState.scores[1]
           ? 0
           : 1;
-    return this.prisma.wordBattleGame.update({
+    const finished = await this.prisma.wordBattleGame.update({
       where: { id: gameId },
       data: { state: finalState as any, status: 'finished', winnerSeat },
     });
+    return this.settleStake(finished);
   }
 
   // ---- Scrabble ----
@@ -266,10 +297,11 @@ export class WordBattleService {
             ? 0
             : 1;
     }
-    return this.prisma.wordBattleGame.update({
+    const updated = await this.prisma.wordBattleGame.update({
       where: { id: gameId },
       data: { state: finalState as any, status, winnerSeat },
     });
+    return this.settleStake(updated);
   }
 
   async placeScrabbleWord(gameId: string, userId: string, placements: any[]) {

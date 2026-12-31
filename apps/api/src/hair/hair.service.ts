@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
+import { reservedRand } from '../common/money-guards';
 
 @Injectable()
 export class HairService {
@@ -359,7 +360,7 @@ export class HairService {
         },
       }),
       this.prisma.wallet.update({
-        where: { userId },
+        where: { userId, balanceMasheleni: { gte: Number(totalPrice) + (await reservedRand(this.prisma, { userId })) } },
         data: { balanceMasheleni: { decrement: totalPrice } },
       }),
       this.prisma.transaction.create({

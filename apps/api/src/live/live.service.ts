@@ -20,6 +20,8 @@ import {
 import { BadgeService } from '../profile/badge.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AchievementsService } from '../achievements/achievements.service';
+import { reservedRand } from '../common/money-guards';
+import { addCoins, chargeCoins, parseStake, MAX_ENTRY } from '../common/play-coins';
 
 // Watercooler live types (see LiveRoom.liveType). Exported for the platforms module.
 export const LIVE_TYPES = ['chat', 'qa', 'panel', 'class', 'shop', 'music', 'audio', 'game'];
@@ -385,6 +387,7 @@ export class LiveService {
       where: { id: roomId },
       data: { isLive: false, endedAt: new Date() },
     });
+    await this.cancelOpenPredictions(roomId); // bets nobody settled go back
 
     try {
       await this.roomService.deleteRoom(room.roomName);
@@ -836,7 +839,7 @@ export class LiveService {
       const share = parseFloat((quiz.prizePool / winners.length).toFixed(2));
       const ops: any[] = [
         this.prisma.wallet.update({
-          where: { userId: hostId },
+          where: { userId: hostId, balanceMasheleni: { gte: Number(quiz.prizePool) + (await reservedRand(this.prisma, { userId: hostId })) } },
           data: { balanceMasheleni: { decrement: quiz.prizePool } },
         }),
         this.prisma.transaction.create({
@@ -868,6 +871,12 @@ export class LiveService {
           }),
         );
       }
+      ops.push(
+        this.prisma.liveQuiz.update({
+          where: { id: quizId, status: 'OPEN' },
+          data: { status: 'RESOLVED' },
+        }),
+      );
       await this.prisma.$transaction(ops);
     }
 
@@ -948,6 +957,44 @@ export class LiveService {
     });
   }
 
+  /**
+   * Closes a prediction once and pays its bets in play coins: the winners split
+   * the pot; with no winner (or no result) everyone gets their bet back.
+   */
+  private async settlePrediction(
+    predictionId: string,
+    status: 'RESOLVED_A' | 'RESOLVED_B' | 'CANCELLED',
+    winningPick: 'A' | 'B' | null,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await tx.livePrediction.updateMany({
+        where: { id: predictionId, status: 'OPEN' },
+        data: { status },
+      });
+      if (!claim.count) return false;
+      const bets = await tx.livePredictionBet.findMany({ where: { predictionId } });
+      const pot = bets.reduce((s, b) => s + b.amount, 0);
+      const winners = bets.filter((b) => b.pick === winningPick);
+      const winnerStake = winners.reduce((s, b) => s + b.amount, 0);
+      for (const bet of winners.length ? winners : bets) {
+        const payout = winners.length
+          ? Math.floor((bet.amount / winnerStake) * pot)
+          : bet.amount;
+        await addCoins(tx, bet.userId, payout);
+        await tx.livePredictionBet.update({ where: { id: bet.id }, data: { payout } });
+      }
+      return true;
+    });
+  }
+
+  private async cancelOpenPredictions(roomId: string) {
+    const open = await this.prisma.livePrediction.findMany({
+      where: { roomId, status: 'OPEN' },
+      select: { id: true },
+    });
+    for (const { id } of open) await this.settlePrediction(id, 'CANCELLED', null);
+  }
+
   async launchPrediction(
     hostId: string,
     roomId: string,
@@ -957,10 +1004,7 @@ export class LiveService {
     this.assertHost(room, hostId);
     if (!dto.question || !dto.optionA || !dto.optionB)
       throw new BadRequestException('Question and both options are required');
-    await this.prisma.livePrediction.updateMany({
-      where: { roomId, status: 'OPEN' },
-      data: { status: 'RESOLVED_A' },
-    });
+    await this.cancelOpenPredictions(roomId);
     return this.prisma.livePrediction.create({
       data: {
         roomId,
@@ -985,8 +1029,8 @@ export class LiveService {
       throw new BadRequestException('Betting has closed');
     if (dto.pick !== 'A' && dto.pick !== 'B')
       throw new BadRequestException('Pick must be A or B');
-    const amount = Number(dto.amount);
-    if (!(amount > 0)) throw new BadRequestException('Enter a positive stake');
+    const amount = parseStake(dto.amount, MAX_ENTRY);
+    if (!amount) throw new BadRequestException('Enter how many coins to bet');
     const existing = await this.prisma.livePredictionBet.findUnique({
       where: { predictionId_userId: { predictionId, userId } },
     });
@@ -995,29 +1039,18 @@ export class LiveService {
         'You already placed a bet on this prediction',
       );
 
-    const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
-    if (!wallet) throw new BadRequestException('No wallet found');
-    if (wallet.balanceMasheleni < amount)
-      throw new BadRequestException('Insufficient Rand balance');
-
-    const [bet] = await this.prisma.$transaction([
-      this.prisma.livePredictionBet.create({
+    return this.prisma.$transaction(async (tx) => {
+      // Locks the prediction, so a bet cannot slip in while it is being paid out.
+      const open = await tx.livePrediction.updateMany({
+        where: { id: predictionId, status: 'OPEN' },
+        data: { status: 'OPEN' },
+      });
+      if (!open.count) throw new BadRequestException('Betting has closed');
+      await chargeCoins(tx, userId, amount);
+      return tx.livePredictionBet.create({
         data: { predictionId, userId, pick: dto.pick, amount },
-      }),
-      this.prisma.wallet.update({
-        where: { userId },
-        data: { balanceMasheleni: { decrement: amount } },
-      }),
-      this.prisma.transaction.create({
-        data: {
-          walletId: wallet.id,
-          amount: -amount,
-          type: 'PAYMENT',
-          status: 'SUCCESS',
-        },
-      }),
-    ]);
-    return bet;
+      });
+    });
   }
 
   async resolvePrediction(
@@ -1027,53 +1060,18 @@ export class LiveService {
   ) {
     const prediction = await this.prisma.livePrediction.findUnique({
       where: { id: predictionId },
-      include: { room: true, bets: true },
+      include: { room: true },
     });
     if (!prediction) throw new NotFoundException('Prediction not found');
     this.assertHost(prediction.room, hostId);
-    if (prediction.status !== 'OPEN')
-      throw new BadRequestException('Already resolved');
-
-    const pot = prediction.bets.reduce((s, b) => s + b.amount, 0);
-    const winners = prediction.bets.filter((b) => b.pick === winningPick);
-    const winnerStake = winners.reduce((s, b) => s + b.amount, 0);
-
-    const ops: any[] = [];
-    for (const bet of winners) {
-      const payout =
-        winnerStake > 0
-          ? parseFloat(((bet.amount / winnerStake) * pot).toFixed(2))
-          : 0;
-      const wallet = await this.prisma.wallet.findUnique({
-        where: { userId: bet.userId },
-      });
-      if (!wallet) continue;
-      ops.push(
-        this.prisma.wallet.update({
-          where: { userId: bet.userId },
-          data: { balanceMasheleni: { increment: payout } },
-        }),
-        this.prisma.transaction.create({
-          data: {
-            walletId: wallet.id,
-            amount: payout,
-            type: 'RECEIVE',
-            status: 'SUCCESS',
-          },
-        }),
-        this.prisma.livePredictionBet.update({
-          where: { id: bet.id },
-          data: { payout },
-        }),
-      );
-    }
-    ops.push(
-      this.prisma.livePrediction.update({
-        where: { id: predictionId },
-        data: { status: winningPick === 'A' ? 'RESOLVED_A' : 'RESOLVED_B' },
-      }),
+    if (winningPick !== 'A' && winningPick !== 'B')
+      throw new BadRequestException('Pick must be A or B');
+    const settled = await this.settlePrediction(
+      predictionId,
+      winningPick === 'A' ? 'RESOLVED_A' : 'RESOLVED_B',
+      winningPick,
     );
-    await this.prisma.$transaction(ops);
+    if (!settled) throw new BadRequestException('Already resolved');
     return this.prisma.livePrediction.findUnique({
       where: { id: predictionId },
       include: { bets: true, room: true },

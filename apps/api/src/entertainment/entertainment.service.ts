@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { uploadBufferToSupabase } from '../supabase.util';
+import { reservedRand } from '../common/money-guards';
 
 // No ambiguous characters (0/O, 1/I/L) — these get typed by hand at the door.
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -752,7 +753,7 @@ export class EntertainmentService {
     const ops: any[] = [
       opts.create(),
       this.prisma.wallet.update({
-        where: { userId: opts.userId },
+        where: { userId: opts.userId, balanceMasheleni: { gte: Number(opts.totalPrice) + (await reservedRand(this.prisma, { userId: opts.userId })) } },
         data: { balanceMasheleni: { decrement: opts.totalPrice } },
       }),
       this.prisma.transaction.create({

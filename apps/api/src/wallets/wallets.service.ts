@@ -14,6 +14,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatGateway } from '../chat/chat.gateway';
 import { haversineKm, bearingDeg } from '../common/geo';
+import { reservedRand } from '../common/money-guards';
 
 // Mirrors MONEY_CARD_TAG in apps/mobile/src/components/cards/MoneyMiniCard.tsx —
 // keep both in sync if this ever changes; the API only ever writes this
@@ -49,7 +50,7 @@ function getNextPayoutDate(from = new Date()): Date {
 
 // ONE WALLET · ONE ECONOMY.
 // The Rand (R) ledger balance is the single source of truth for every
-// balance shown and every spend in Guranda — sends, pool wagers, AI transfers,
+// balance shown and every spend in Guranda — sends, AI transfers,
 // purchases. The XRPL address remains the wallet's public identity for future
 // on-chain settlement, but balances never come from the chain.
 
@@ -297,7 +298,7 @@ export class WalletsService {
 
     const [, , transaction] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: senderWallet.id },
+        where: { id: senderWallet.id, balanceMasheleni: { gte: Number(value) + (await reservedRand(this.prisma, { id: senderWallet.id })) } },
         data: { balanceMasheleni: { decrement: value } },
       }),
       this.prisma.wallet.update({
@@ -432,7 +433,11 @@ export class WalletsService {
     }
     const [, , , updatedHold] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: hold.walletId },
+        where: {
+          id: hold.walletId,
+          // everything reserved, this hold included, must still be there
+          balanceMasheleni: { gte: Math.max(hold.amount, await reservedRand(this.prisma, { id: hold.walletId })) },
+        },
         data: { balanceMasheleni: { decrement: hold.amount } },
       }),
       this.prisma.transaction.create({
@@ -442,7 +447,7 @@ export class WalletsService {
         this.eventBus.write('wallet.hold.captured', hold.walletId, { holdId, amount: hold.amount, reason: hold.reason }),
       ),
       this.prisma.walletHold.update({
-        where: { id: holdId },
+        where: { id: holdId, status: 'HELD' },
         data: { status: 'CAPTURED', resolvedAt: new Date() },
       }),
     ]);
@@ -456,7 +461,7 @@ export class WalletsService {
       throw new BadRequestException(`Hold is ${hold.status}, not HELD`);
     }
     return this.prisma.walletHold.update({
-      where: { id: holdId },
+      where: { id: holdId, status: 'HELD' },
       data: { status: 'RELEASED', resolvedAt: new Date() },
     });
   }
@@ -472,6 +477,13 @@ export class WalletsService {
     const value = parseFloat(amountZar);
     if (!(value > 0)) {
       throw new BadRequestException('Invalid amount');
+    }
+
+    // The PayShap number that really receives deposits. Without one there is
+    // nowhere to send money, so no instructions may be given out.
+    const payShapId = process.env.DEPOSIT_PAYSHAP_ID?.trim();
+    if (!payShapId) {
+      throw new BadRequestException('Deposits are not available yet. Please do not send money to any number.');
     }
 
     const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
@@ -493,8 +505,8 @@ export class WalletsService {
 
     return {
       ...deposit,
-      payShapId: '0860 000 000',
-      instructions: `Send R${value.toFixed(2)} via PayShap to 0860 000 000 using reference ${reference}. Your Rand balance updates once it's confirmed.`,
+      payShapId,
+      instructions: `Send R${value.toFixed(2)} via PayShap to ${payShapId} using reference ${reference}. Your Rand balance updates once it's confirmed.`,
     };
   }
 
@@ -538,7 +550,7 @@ export class WalletsService {
         },
       }),
       this.prisma.depositRequest.update({
-        where: { id: depositId },
+        where: { id: depositId, status: 'PENDING' },
         data: { status: 'PAID', confirmedAt: new Date(), adminNote },
       }),
     ]);
@@ -557,7 +569,7 @@ export class WalletsService {
       throw new BadRequestException(`Deposit is already ${deposit.status}`);
     }
     return this.prisma.depositRequest.update({
-      where: { id: depositId },
+      where: { id: depositId, status: 'PENDING' },
       data: { status: 'REJECTED', confirmedAt: new Date(), adminNote },
     });
   }

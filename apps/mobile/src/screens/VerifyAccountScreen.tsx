@@ -34,7 +34,7 @@ export default function VerifyAccountScreen({ navigation, route }: any) {
 
   const STATUS_COPY: Record<string, { title: string; body: string; color: string; icon: string }> = {
     VERIFIED: { title: 'Verified', body: 'Your account is verified — the wallet and creator funds are fully unlocked.', color: '#10B981', icon: 'shield-checkmark' },
-    PENDING: { title: 'Under review', body: 'Your submission is with the Guranda team for review. This usually covers business or certificate documents.', color: '#F59E0B', icon: 'time' },
+    PENDING: { title: 'Under review', body: 'The Guranda team is checking your documents. Sending money unlocks once they are approved.', color: '#F59E0B', icon: 'time' },
     REJECTED: { title: 'Not approved', body: 'Your last submission was rejected — check the reason below and resubmit.', color: '#F87171', icon: 'close-circle' },
     UNVERIFIED: { title: 'Not verified yet', body: 'Verify your identity to unlock the wallet, creator funds and verified-only modules.', color: COLORS.textMuted, icon: 'shield-outline' },
   };
@@ -215,12 +215,7 @@ export default function VerifyAccountScreen({ navigation, route }: any) {
       if (!res.ok) throw new Error(data.message || 'Could not submit verification');
       setVerification(data);
       await refreshVerification();
-      Alert.alert(
-        data.status === 'VERIFIED' ? 'Verified!' : 'Submitted for review',
-        data.status === 'VERIFIED'
-          ? 'Your account is verified — the wallet and creator funds are unlocked.'
-          : 'Your business/certificate documents are with the Guranda team for review.',
-      );
+      Alert.alert('Submitted for review', 'The Guranda team will check your documents. Sending money unlocks once they are approved.');
     } catch (e: any) {
       Alert.alert('Submit failed', e.message);
     } finally {

@@ -9,6 +9,7 @@ import { LiveGateway } from '../live/live.gateway';
 import { WalletsService } from '../wallets/wallets.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AchievementsService } from '../achievements/achievements.service';
+import { reservedRand } from '../common/money-guards';
 
 // The one gift catalog shared across every surface — Live streams and
 // every game screen. Amounts are Rand, debited from the sender's wallet
@@ -231,7 +232,7 @@ export class GiftsService {
 
     const [, , , , gift] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: senderWallet.id },
+        where: { id: senderWallet.id, balanceMasheleni: { gte: Number(cost) + (await reservedRand(this.prisma, { id: senderWallet.id })) } },
         data: { balanceMasheleni: { decrement: cost } },
       }),
       this.prisma.wallet.update({
@@ -314,7 +315,11 @@ export class GiftsService {
 
     const [, , , , , gift] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: senderWallet.id },
+        where: {
+          id: senderWallet.id,
+          // everything reserved, this gift's hold included, must still be there
+          balanceMasheleni: { gte: Math.max(cost, await reservedRand(this.prisma, { id: senderWallet.id })) },
+        },
         data: { balanceMasheleni: { decrement: cost } },
       }),
       this.prisma.wallet.update({
@@ -338,7 +343,7 @@ export class GiftsService {
         },
       }),
       this.prisma.walletHold.update({
-        where: { id: hold.id },
+        where: { id: hold.id, status: 'HELD' },
         data: { status: 'CAPTURED', resolvedAt: new Date() },
       }),
       this.prisma.gift.create({
@@ -352,7 +357,10 @@ export class GiftsService {
           message: dto.message ?? null,
         },
       }),
-    ]);
+    ]).catch(async (error) => {
+      await this.wallets.releaseHold(hold.id).catch(() => {}); // don't leave the money reserved
+      throw error;
+    });
 
     this.broadcastIfLive(dto, item, sender);
 

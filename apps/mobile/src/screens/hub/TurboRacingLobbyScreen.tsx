@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,7 +10,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import {
   UpgradeStat, MAX_UPGRADE_LEVEL, costForLevel, accelFor, handlingFor,
   engineNameFor, CAR_COLORS, DEFAULT_CAR_COLOR } from '@mxit2/types';
@@ -37,9 +36,9 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
   const [searching, setSearching] = useState(false);
 
   const loadData = () => {
-    fetchApi('/wallets/me')
+    fetchApi('/ludo/me', { headers: { 'Cache-Control': 'refresh' } })
       .then(res => (res.ok ? res.json() : null))
-      .then(w => w && setBalance(Math.floor(w.balanceMasheleni)))
+      .then(profile => profile && setBalance(profile.coins))
       .catch(() => {});
     fetchApi('/turbo-racing/upgrades/me')
       .then(res => (res.ok ? res.json() : null))
@@ -82,6 +81,9 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
         const updated = await res.json();
         setUpgrades(updated);
         loadData();
+      } else {
+        const error = await res.json().catch(() => ({}));
+        Alert.alert('Upgrade not bought', error.message || 'Try again.');
       }
     } finally {
       setBuying(null);
@@ -214,7 +216,7 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
           <Text style={styles.heroTitle}>Arcade Street Racing</Text>
           <Text style={styles.heroSub}>
             Dodge traffic, grab boosts, race a real opponent to the finish line.
-            Collect coins and win to earn Rand.
+            Collect coins and win to earn play coins.
           </Text>
         </LinearGradient>
 
@@ -233,7 +235,7 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
         </View>
 
         <Text style={styles.sectionLabel}>
-          GARAGE {balance !== null ? `· BALANCE ${formatCurrency(balance)}` : ''}
+          GARAGE {balance !== null ? `· YOU HAVE ${balance} COINS` : ''}
         </Text>
         <View style={styles.garage}>
           {STATS.map(s => {
@@ -260,7 +262,7 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
                   {buying === s.key ? (
                     <ActivityIndicator size="small" color="#fff" />
                   ) : (
-                    <Text style={styles.buyBtnText}>{maxed ? 'MAX' : formatCurrency(cost)}</Text>
+                    <Text style={styles.buyBtnText}>{maxed ? 'MAX' : `${cost} coins`}</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -291,8 +293,8 @@ export default function TurboRacingLobbyScreen({ navigation }: any) {
           {[
             'Tap the left/right edges of the track to switch lanes.',
             'Dodge oncoming traffic — hitting one slows you down hard.',
-            'Grab coins for Rand and lightning bolts for a speed boost.',
-            'First to the finish line wins — coins + placement pay out in Rand.',
+            'Grab play coins and lightning bolts for a speed boost.',
+            'First to the finish line wins — you keep your coins plus a placement bonus.',
             'Every car starts on a plain 1.0 TSI Turbo — upgrade the engine, acceleration and handling in the Garage, and repaint it any color for free.',
           ].map((r, i) => (
             <View key={i} style={styles.ruleRow}>

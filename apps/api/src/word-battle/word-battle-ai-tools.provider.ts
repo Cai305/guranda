@@ -43,13 +43,12 @@ export class WordBattleAiToolsProvider implements OnModuleInit {
         {
           name: 'create',
           description:
-            'Create a new Word Battle game (Wordle Duel, Boggle, or Scrabble mode), optionally with a Rand wager. Requires approval since a wager may be at stake.',
+            'Create a new Word Battle game (Wordle Duel, Boggle, or Scrabble mode). No stake: coins are only staked by the player, on their own game against the computer.',
           inputSchema: {
             type: 'object',
             properties: {
               mode: { type: 'string' },
               players: SEAT_SCHEMA,
-              wager: { type: 'number' },
             },
             required: ['mode', 'players'],
           },
@@ -57,16 +56,8 @@ export class WordBattleAiToolsProvider implements OnModuleInit {
           sensitive: true,
           defaultGranted: false,
           handler: (ctx, input) =>
-            this.wordBattle.createGame(
-              input.mode,
-              input.players,
-              ctx.userId,
-              Number(input.wager) || 0,
-            ),
-          describeAction: (input) =>
-            input.wager > 0
-              ? `Create a Word Battle game with a R${input.wager} wager`
-              : 'Create a Word Battle game',
+            this.wordBattle.createGame(input.mode, input.players, ctx.userId),
+          describeAction: () => 'Create a Word Battle game',
           describeResult: () => 'Word Battle game created.',
         },
         {

@@ -11,6 +11,7 @@ import {
   FeatureStatus,
   MarketplaceVisibility,
 } from '@prisma/client';
+import { reservedRand } from '../common/money-guards';
 
 // Phase 4 — Feature Marketplace: publish/browse/purchase/install/review on
 // top of the Phase 1 Feature/FeatureVersion/FeatureInstallation models.
@@ -115,7 +116,7 @@ export class FeatureMarketplaceService {
       if (!sellerWallet) throw new BadRequestException("Seller's wallet not found");
 
       await tx.wallet.update({
-        where: { id: buyerWallet.id },
+        where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(price) + (await reservedRand(tx, { id: buyerWallet.id })) } },
         data: { balanceMasheleni: { decrement: price } },
       });
       await tx.wallet.update({

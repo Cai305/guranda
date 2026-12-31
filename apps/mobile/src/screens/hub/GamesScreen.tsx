@@ -100,7 +100,7 @@ export const GAMES: GameEntry[] = [
   {
     id: 'pool',
     name: '8-Ball Pool',
-    blurb: 'Classic 8-ball with Rand wagers — vs AI or a friend on one device.',
+    blurb: 'Classic 8-ball — vs AI with play-coin stakes, or a friend on one device.',
     icon: 'ellipse',
     gradient: ['#10B981', '#22D3EE'],
     live: true,
@@ -110,7 +110,7 @@ export const GAMES: GameEntry[] = [
   {
     id: 'wordbattle',
     name: 'Word Battle',
-    blurb: 'Wordle Duel, Boggle or Scrabble — vs AI or a friend, with Rand wagers.',
+    blurb: 'Wordle Duel, Boggle or Scrabble — vs AI with play-coin stakes, or a friend.',
     icon: 'text',
     gradient: ['#F472B6', '#FB923C'],
     live: true,
@@ -120,12 +120,12 @@ export const GAMES: GameEntry[] = [
   {
     id: 'racing',
     name: 'Turbo Racing',
-    blurb: 'Dodge traffic, grab boosts, race a real opponent — upgrades bought from your one wallet.',
+    blurb: 'Dodge traffic, grab boosts, race a real opponent — upgrades bought with play coins.',
     icon: 'speedometer',
     gradient: ['#F87171', '#F472B6'],
     live: true,
     route: 'TurboRacingLobby',
-    features: ['Real-time online races', 'Car upgrades', 'Rand rewards'],
+    features: ['Real-time online races', 'Car upgrades', 'Play-coin rewards'],
   },
 ];
 

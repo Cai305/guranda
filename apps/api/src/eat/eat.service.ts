@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { reservedRand } from '../common/money-guards';
 
 const DELIVERY_FEE = 20;
 const SERVICE_FEE_RATE = 0.015;
@@ -171,7 +172,7 @@ export class EatService {
         include: { items: { include: { product: true } }, store: true },
       }),
       this.prisma.wallet.update({
-        where: { userId: customerId },
+        where: { userId: customerId, balanceMasheleni: { gte: Number(total) + (await reservedRand(this.prisma, { userId: customerId })) } },
         data: { balanceMasheleni: { decrement: total } },
       }),
       this.prisma.transaction.create({
@@ -260,7 +261,7 @@ export class EatService {
           },
         }),
         this.prisma.eatOrder.update({
-          where: { id: orderId },
+          where: { id: orderId, status: { not: 'DELIVERED' } },
           data: { status },
         }),
       ]);

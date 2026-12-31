@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma.service';
 import { AchievementsService } from '../achievements/achievements.service';
 import { ChallengeGeneratorService } from './challenge-generator.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { reservedRand } from '../common/money-guards';
 
 const AUTHOR_SELECT = {
   id: true,
@@ -144,7 +145,7 @@ export class ChallengesService {
 
     const [, , updatedComment] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { userId },
+        where: { userId, balanceMasheleni: { gte: Number(mshAmount) + (await reservedRand(this.prisma, { userId })) } },
         data: { balanceMasheleni: { decrement: mshAmount } },
       }),
       this.prisma.transaction.create({

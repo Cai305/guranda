@@ -29,7 +29,7 @@ export class PoolAiToolsProvider implements OnModuleInit {
         {
           name: 'create',
           description:
-            'Create a new 8-ball pool game, optionally with an R wager. Requires approval since a wager may be at stake.',
+            'Create a new 8-ball pool game. No stake: coins are only staked by the player, on their own game against the computer.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -44,7 +44,6 @@ export class PoolAiToolsProvider implements OnModuleInit {
                   required: ['userId', 'displayName'],
                 },
               },
-              wager: { type: 'number' },
             },
             required: ['players'],
           },
@@ -52,15 +51,8 @@ export class PoolAiToolsProvider implements OnModuleInit {
           sensitive: true,
           defaultGranted: false,
           handler: (ctx, input) =>
-            this.pool.createGame(
-              input.players,
-              ctx.userId,
-              Number(input.wager) || 0,
-            ),
-          describeAction: (input) =>
-            input.wager > 0
-              ? `Create a pool game with a ${input.wager} R wager`
-              : 'Create a pool game',
+            this.pool.createGame(input.players, ctx.userId),
+          describeAction: () => 'Create a pool game',
           describeResult: () => 'Pool game created.',
         },
       ]),

@@ -7,6 +7,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../prisma.service';
 import { VerificationService } from '../verification/verification.service';
+import { reservedRand } from '../common/money-guards';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const daysBetween = (a: Date, b: Date) =>
@@ -713,7 +714,7 @@ export class TravelService {
     const ops: any[] = [
       opts.create(),
       this.prisma.wallet.update({
-        where: { userId: opts.guestId },
+        where: { userId: opts.guestId, balanceMasheleni: { gte: Number(opts.totalPrice) + (await reservedRand(this.prisma, { userId: opts.guestId })) } },
         data: { balanceMasheleni: { decrement: opts.totalPrice } },
       }),
       this.prisma.transaction.create({

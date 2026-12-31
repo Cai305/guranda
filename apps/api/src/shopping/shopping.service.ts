@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { reservedRand } from '../common/money-guards';
 
 // "Brand stores" general retail — one store per user, same shape as Eat,
 // minus delivery logistics. The differentiator: every paid order credits
@@ -218,7 +219,7 @@ export class ShoppingService {
         include: { items: { include: { product: true } }, store: true },
       }),
       this.prisma.wallet.update({
-        where: { userId: customerId },
+        where: { userId: customerId, balanceMasheleni: { gte: Number(total) + (await reservedRand(this.prisma, { userId: customerId })) } },
         data: { balanceMasheleni: { decrement: total } },
       }),
       this.prisma.transaction.create({
@@ -319,7 +320,7 @@ export class ShoppingService {
           },
         }),
         this.prisma.shoppingOrder.update({
-          where: { id: orderId },
+          where: { id: orderId, status: { not: 'DELIVERED' } },
           data: { status },
         }),
       ]);

@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { reservedRand } from '../common/money-guards';
 
 @Injectable()
 export class WorkService {
@@ -389,7 +390,7 @@ export class WorkService {
 
     const [gig] = await this.prisma.$transaction([
       this.prisma.workGig.update({
-        where: { id: proposal.gigId },
+        where: { id: proposal.gigId, status: 'OPEN' },
         data: {
           status: 'IN_PROGRESS',
           freelancerId: proposal.freelancerId,
@@ -397,7 +398,7 @@ export class WorkService {
         },
       }),
       this.prisma.wallet.update({
-        where: { userId: clientId },
+        where: { userId: clientId, balanceMasheleni: { gte: Number(amount) + (await reservedRand(this.prisma, { userId: clientId })) } },
         data: { balanceMasheleni: { decrement: amount } },
       }),
       this.prisma.transaction.create({
@@ -451,7 +452,7 @@ export class WorkService {
 
     const [updated] = await this.prisma.$transaction([
       this.prisma.workGig.update({
-        where: { id: gigId },
+        where: { id: gigId, status: 'SUBMITTED' },
         data: { status: 'COMPLETED' },
       }),
       this.prisma.wallet.update({

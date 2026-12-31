@@ -122,7 +122,7 @@ export class DailyChallengesService {
         },
       }),
       this.prisma.userChallengeProgress.update({
-        where: { userId_challengeId: { userId, challengeId } },
+        where: { userId_challengeId: { userId, challengeId }, claimedAt: null },
         data: { claimedAt: new Date() },
       }),
     ]);

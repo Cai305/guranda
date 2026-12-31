@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { BlueprintStatus, FeaturePricingType, MarketplaceVisibility } from '@prisma/client';
+import { reservedRand } from '../common/money-guards';
 
 // Phase 4 — Blueprint Marketplace: publish/browse/purchase/review on top of
 // the Phase 1/2 Blueprint/BlueprintVersion/BlueprintRun models. Mirrors
@@ -110,7 +111,7 @@ export class BlueprintMarketplaceService {
       if (!sellerWallet) throw new BadRequestException("Seller's wallet not found");
 
       await tx.wallet.update({
-        where: { id: buyerWallet.id },
+        where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(price) + (await reservedRand(tx, { id: buyerWallet.id })) } },
         data: { balanceMasheleni: { decrement: price } },
       });
       await tx.wallet.update({

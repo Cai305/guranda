@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { reservedRand } from '../common/money-guards';
 
 // No wallet-reserve/escrow mechanism exists anywhere in this codebase — every
 // money flow here is "check balance now, debit atomically now" (see
@@ -89,7 +90,7 @@ export class ChallengeSponsorshipService {
 
     const [, , , , updatedSponsorship] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(sponsorship.budget) + (await reservedRand(this.prisma, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: sponsorship.budget } },
       }),
       this.prisma.transaction.create({
@@ -105,7 +106,7 @@ export class ChallengeSponsorshipService {
         data: { status: 'ACTIVE', sponsorLabel: sponsorship.sponsorName },
       }),
       this.prisma.challengeSponsorship.update({
-        where: { id: sponsorshipId },
+        where: { id: sponsorshipId, status: 'PENDING' },
         data: { status: 'ACTIVE' },
       }),
       this.prisma.challengeSponsorship.findUnique({ where: { id: sponsorshipId } }),

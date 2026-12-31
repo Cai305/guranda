@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { WalletsService } from '../wallets/wallets.service';
 import { haversineKm } from '../common/geo';
 import { BlocksService } from '../blocks/blocks.service';
+import { reservedRand } from '../common/money-guards';
 
 // Straight-line (haversine) fare model: the server has no routing API, so the
 // price and ETA here are estimates, not road distance. The mobile app draws the
@@ -483,7 +484,7 @@ export class RideService {
     await this.prisma.$transaction(async (tx) => {
       const marked = await tx.ride.updateMany({ where: { id: rideId, tip: 0 }, data: { tip: amount } });
       if (!marked.count) throw new BadRequestException('You already tipped for this trip');
-      await tx.wallet.update({ where: { id: riderWallet.id }, data: { balanceMasheleni: { decrement: amount } } });
+      await tx.wallet.update({ where: { id: riderWallet.id, balanceMasheleni: { gte: Number(amount) + (await reservedRand(tx, { id: riderWallet.id })) } }, data: { balanceMasheleni: { decrement: amount } } });
       await tx.wallet.update({ where: { id: driverWallet.id }, data: { balanceMasheleni: { increment: amount } } });
       await tx.transaction.create({ data: { walletId: riderWallet.id, amount: -amount, type: 'PAYMENT', status: 'SUCCESS' } });
       await tx.transaction.create({ data: { walletId: driverWallet.id, amount, type: 'RECEIVE', status: 'SUCCESS' } });

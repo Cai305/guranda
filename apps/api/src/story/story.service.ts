@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { FriendsService } from '../friends/friends.service';
 import { SongsService } from '../songs/songs.service';
+import { reservedRand } from '../common/money-guards';
 
 // CCR = "creator support rate" — the flat Rand cost of each paid interaction
 // (like/comment/rank) on a labeled story, paid straight to its author. Server
@@ -326,7 +327,7 @@ export class StoryService {
 
     const [, , , like] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(payerRate) + (await reservedRand(this.prisma, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: payerRate } },
       }),
       // Creator's share accrues into pendingCreatorFunds, not spendable
@@ -375,7 +376,7 @@ export class StoryService {
 
     const [, , , comment] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(payerRate) + (await reservedRand(this.prisma, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: payerRate } },
       }),
       this.prisma.wallet.update({
@@ -422,7 +423,7 @@ export class StoryService {
 
     const [, , , rank] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(payerRate) + (await reservedRand(this.prisma, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: payerRate } },
       }),
       this.prisma.wallet.update({
@@ -486,7 +487,7 @@ export class StoryService {
 
     const [, , , updatedItem] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: buyerWallet.id },
+        where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(price) + (await reservedRand(this.prisma, { id: buyerWallet.id })) } },
         data: { balanceMasheleni: { decrement: price } },
       }),
       this.prisma.wallet.update({
@@ -510,7 +511,7 @@ export class StoryService {
         ],
       }),
       this.prisma.storyItem.update({
-        where: { id: itemId },
+        where: { id: itemId, soldAt: null },
         data: { buyerId, soldAt: new Date() },
       }),
     ]);

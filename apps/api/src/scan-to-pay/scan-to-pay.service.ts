@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma.service';
 import { MerchantsService } from './merchants.service';
 import { StartSessionDto } from './dto/start-session.dto';
 import { ScanItemDto, UpdateItemDto } from './dto/scan-item.dto';
+import { reservedRand } from '../common/money-guards';
 
 const SESSION_INCLUDE = { merchant: true, store: true, items: true } as const;
 const CHECKOUT_QR_TTL_MS = 60_000;
@@ -265,7 +266,7 @@ export class ScanToPayService {
 
     await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: customerWallet.id },
+        where: { id: customerWallet.id, balanceMasheleni: { gte: Number(total) + (await reservedRand(this.prisma, { id: customerWallet.id })) } },
         data: { balanceMasheleni: { decrement: total } },
       }),
       this.prisma.wallet.update({

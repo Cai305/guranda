@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { addCoins, chargeCoins, parseStake } from '../common/play-coins';
 import { rackBalls } from './rack';
 import { newPoolState } from './rules';
 
@@ -35,7 +36,6 @@ export class PoolService {
   async createGame(
     players: { userId: string; displayName: string }[],
     createdById: string,
-    wager = 0,
   ) {
     const seats = players.map((p, i) => ({
       seatIndex: i,
@@ -49,9 +49,52 @@ export class PoolService {
         balls: rackBalls() as any,
         state: newPoolState() as any,
         status: 'active',
-        wager,
         createdById,
       },
+    });
+  }
+
+  /**
+   * A play-coin stake against the computer. Those shots are simulated on the
+   * phone, so the phone also reports who won — which is why only play coins,
+   * never Rand, can be staked here.
+   */
+  async startAIMatch(userId: string, displayName: string, wager: unknown) {
+    const stake = parseStake(wager);
+    if (!stake) throw new BadRequestException('Choose a stake');
+    return this.prisma.$transaction(async (tx) => {
+      await chargeCoins(tx, userId, stake);
+      const game = await tx.poolGame.create({
+        data: {
+          seats: [
+            { seatIndex: 0, userId, isAI: false, displayName },
+            { seatIndex: 1, userId: null, isAI: true, displayName: 'Computer' },
+          ] as any,
+          balls: rackBalls() as any,
+          state: newPoolState() as any,
+          status: 'active',
+          wager: stake,
+          coinStake: stake,
+          createdById: userId,
+        },
+      });
+      return { gameId: game.id, staked: stake };
+    });
+  }
+
+  /** Settles that stake, once. */
+  async finishAIMatch(userId: string, gameId: string, won: boolean) {
+    const game = await this.getGame(gameId);
+    if (!game || game.createdById !== userId) throw new NotFoundException('Game not found');
+    const payout = won ? game.coinStake * 2 : 0;
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await tx.poolGame.updateMany({
+        where: { id: gameId, coinStake: { gt: 0 } },
+        data: { coinStake: 0, status: 'finished' },
+      });
+      if (!claim.count) return { paidOut: 0 };
+      await addCoins(tx, userId, payout);
+      return { paidOut: payout };
     });
   }
 

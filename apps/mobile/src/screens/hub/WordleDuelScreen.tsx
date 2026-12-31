@@ -9,7 +9,6 @@ import { useTheme } from '../../context/ThemeContext';
 import { useThemedStyles } from '../../theme/useThemedStyles';
 import { useAuth } from '../../context/AuthContext';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 import SessionHeaderActions from '../../components/SessionHeaderActions';
 
@@ -28,13 +27,12 @@ const STATE_RANK: Record<LetterState, number> = { absent: 0, present: 1, correct
 export default function WordleDuelScreen({ navigation, route }: any) {
   const { theme } = useTheme();
   const { COLORS, GRADIENTS, TYPOGRAPHY } = theme;
-  const { gameId, wager = 0 } = route.params || {};
+  const { gameId } = route.params || {};
   const { user } = useAuth();
   const [game, setGame] = useState<WordBattleGameDto | null>(null);
   const [current, setCurrent] = useState('');
   const [error, setError] = useState('');
   const socketRef = useRef<Socket | null>(null);
-  const settled = useRef(false);
 
   const styles = useThemedStyles(({ COLORS, RADIUS, SPACING }) => ({
     root: { flex: 1, backgroundColor: COLORS.background },
@@ -101,26 +99,13 @@ export default function WordleDuelScreen({ navigation, route }: any) {
     sock.on('game_updated', (g: WordBattleGameDto) => setGame(g));
     sock.on('invalid_action', (d: { reason: string }) => setError(d.reason));
 
-    if (wager > 0) {
-      fetchApi('/word-battle/wager', { method: 'POST', body: JSON.stringify({ action: 'stake', amount: wager }) }).catch(() => {});
-    }
-
     return () => { sock.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
   const mySeat = game ? game.seats.findIndex(s => s.userId === user?.userId) : -1;
-
-  // Wager settlement once finished — must stay above any early return so
-  // hook order never changes between renders.
-  useEffect(() => {
-    if (!game || game.status !== 'finished' || settled.current) return;
-    settled.current = true;
-    if (wager > 0 && game.winnerSeat === mySeat) {
-      fetchApi('/word-battle/wager', { method: 'POST', body: JSON.stringify({ action: 'win', amount: wager }) }).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game?.status]);
+  // Play coins the server took for this game; it also pays the winner.
+  const wager: number = (game as any)?.wager ?? 0;
 
   if (!game) {
     return (
@@ -176,7 +161,7 @@ export default function WordleDuelScreen({ navigation, route }: any) {
             label: 'Wordle Duel',
             icon: 'text',
             gradient: GRADIENTS.emerald,
-            route: { name: 'WordleDuel', params: { gameId, wager } },
+            route: { name: 'WordleDuel', params: { gameId } },
           }}
         />
         <Text style={TYPOGRAPHY.h2}>Wordle Duel</Text>
@@ -236,7 +221,7 @@ export default function WordleDuelScreen({ navigation, route }: any) {
           <Text style={styles.resultWord}>The word was {state.revealWord}</Text>
           {wager > 0 && (
             <Text style={styles.resultWager}>
-              {game.winnerSeat === mySeat ? `+${formatCurrency(wager * 2)}` : game.winnerSeat === null ? 'Wager refunded' : `-${formatCurrency(wager)}`}
+              {game.winnerSeat === mySeat ? `+${wager * 2} coins` : game.winnerSeat === null ? 'Stake returned' : `-${wager} coins`}
             </Text>
           )}
           <TouchableOpacity style={styles.backToLobbyBtn} onPress={() => navigation.navigate('WordBattleLobby')}>

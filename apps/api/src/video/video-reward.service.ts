@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, ForbiddenException, NotFoundException 
 import { PrismaService } from '../prisma.service';
 import { BadgeService } from '../profile/badge.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { reservedRand } from '../common/money-guards';
 
 const PAYOUT_MODES = ['COMPLETION', 'PER_MINUTE', 'WATCH_AND_SUBSCRIBE'] as const;
 export type VideoRewardPayoutMode = (typeof PAYOUT_MODES)[number];
@@ -69,7 +70,7 @@ export class VideoRewardService {
         throw new BadRequestException('Not enough Rand balance to fund this reward budget');
       }
       await tx.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(totalBudgetMsh) + (await reservedRand(tx, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: totalBudgetMsh } },
       });
       await tx.transaction.create({
@@ -155,11 +156,11 @@ export class VideoRewardService {
 
     await this.prisma.$transaction([
       this.prisma.videoReward.update({
-        where: { id: reward.id },
+        where: { id: reward.id, remainingBudgetMsh: { gte: payout } },
         data: { remainingBudgetMsh: { decrement: payout } },
       }),
       this.prisma.videoRewardClaim.update({
-        where: { id: claim.id },
+        where: { id: claim.id, amountPaid: alreadyPaid },
         data: { amountPaid: { increment: payout }, watchedSeconds, badgeMinted: isFirstPayout || claim.badgeMinted },
       }),
       this.prisma.wallet.update({

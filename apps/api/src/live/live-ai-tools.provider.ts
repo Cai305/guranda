@@ -168,7 +168,7 @@ export class LiveAiToolsProvider implements OnModuleInit {
         {
           name: 'placeBet',
           description:
-            'Place a bet (spends Rand) on a live stream prediction. Requires approval.',
+            'Place a play-coin bet on a live stream prediction (never Rand). Requires approval.',
           inputSchema: {
             type: 'object',
             properties: {

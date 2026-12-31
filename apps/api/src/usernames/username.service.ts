@@ -11,6 +11,7 @@ import {
   assertUsernameClaimable,
   normalizeUsernameLabel,
 } from './username-validation.util';
+import { reservedRand } from '../common/money-guards';
 
 const MINT_PRICE_MSH = 50;
 
@@ -84,7 +85,7 @@ export class UsernameService {
         );
       }
       await tx.wallet.update({
-        where: { id: wallet.id },
+        where: { id: wallet.id, balanceMasheleni: { gte: Number(price) + (await reservedRand(tx, { id: wallet.id })) } },
         data: { balanceMasheleni: { decrement: price } },
       });
       await tx.transaction.create({
@@ -315,7 +316,7 @@ export class UsernameService {
         throw new BadRequestException('Seller wallet not found');
 
       await tx.wallet.update({
-        where: { id: buyerWallet.id },
+        where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(price) + (await reservedRand(tx, { id: buyerWallet.id })) } },
         data: { balanceMasheleni: { decrement: price } },
       });
       await tx.wallet.update({
@@ -360,7 +361,7 @@ export class UsernameService {
       });
 
       return tx.username.update({
-        where: { id: usernameId },
+        where: { id: usernameId, saleStatus: 'FIXED' },
         data: {
           ownerId: buyerId,
           saleStatus: 'NONE',
@@ -472,7 +473,7 @@ export class UsernameService {
           throw new Error('insufficient funds at close');
         }
         await tx.wallet.update({
-          where: { id: buyerWallet.id },
+          where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(username.currentBid) + (await reservedRand(tx, { id: buyerWallet.id })) } },
           data: { balanceMasheleni: { decrement: username.currentBid } },
         });
         await tx.wallet.update({
@@ -518,7 +519,7 @@ export class UsernameService {
         });
 
         await tx.username.update({
-          where: { id: username.id },
+          where: { id: username.id, saleStatus: 'AUCTION' },
           data: {
             ownerId: username.currentBidderId!,
             saleStatus: 'NONE',
@@ -536,8 +537,9 @@ export class UsernameService {
         });
       });
     } catch {
-      await this.prisma.username.update({
-        where: { id: username.id },
+      // only while still on auction: a settlement that lost the race must not undo a sale
+      await this.prisma.username.updateMany({
+        where: { id: username.id, saleStatus: 'AUCTION' },
         data: {
           saleStatus: 'NONE',
           price: null,

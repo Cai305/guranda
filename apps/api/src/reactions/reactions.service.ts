@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma.service';
 import { VerificationService } from '../verification/verification.service';
 import { EventBusService } from '../events/event-bus.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { reservedRand } from '../common/money-guards';
 
 // Same upsert-by-stable-key seed pattern as AchievementsService and
 // CouplesService's DEFAULT_TEMPLATES. The six PAID_LEGACY entries mirror
@@ -105,7 +106,7 @@ export class ReactionsService implements OnModuleInit {
 
     const [, , , reaction] = await this.prisma.$transaction([
       this.prisma.wallet.update({
-        where: { id: senderWallet.id },
+        where: { id: senderWallet.id, balanceMasheleni: { gte: Number(type.amount) + (await reservedRand(this.prisma, { id: senderWallet.id })) } },
         data: { balanceMasheleni: { decrement: type.amount } },
       }),
       this.prisma.wallet.update({

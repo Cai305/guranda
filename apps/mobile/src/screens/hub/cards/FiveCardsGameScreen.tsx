@@ -8,7 +8,6 @@ import PlayingCard from '../../../components/cards/PlayingCard';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { fetchApi } from '../../../utils/api';
 import {
   Card,
   FiveCardsState,
@@ -37,7 +36,6 @@ export default function FiveCardsGameScreen({ route, navigation }: any) {
   const [game, setGame] = useState<any>(null);
   const [mySeat, setMySeat] = useState<number | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(TURN_SECONDS);
-  const [wagerSettled, setWagerSettled] = useState(false);
   const displayName = user?.displayName || user?.username || 'Player';
 
   // ---- Offline practice mode ----
@@ -140,22 +138,9 @@ export default function FiveCardsGameScreen({ route, navigation }: any) {
     socket?.emit('fivecards_discard', { gameId, userId: user.userId, card });
   };
 
-  const settleWager = async (won: boolean) => {
-    if (offline || wagerSettled || !game?.wager) return;
-    setWagerSettled(true);
-    try {
-      await fetchApi(`/cards/${gameId}/wager`, {
-        method: 'POST',
-        body: JSON.stringify({ action: won ? 'win' : 'stake', amount: game.wager }),
-      });
-    } catch {}
-  };
 
   const finished = game?.status === 'finished' || state?.winnerSeat !== null;
   const iWon = finished && state?.winnerSeat === mySeat;
-  useEffect(() => {
-    if (finished && mySeat !== null && state?.winnerSeat !== undefined) settleWager(!!iWon);
-  }, [finished]);
 
   const { theme } = useTheme();
   const { COLORS, TYPOGRAPHY } = theme;

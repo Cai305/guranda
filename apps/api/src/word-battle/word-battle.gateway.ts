@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -95,16 +96,23 @@ export class WordBattleGateway implements OnGatewayInit, OnGatewayDisconnect {
       userId: string;
       displayName: string;
       difficulty: WordBattleDifficulty;
+      wager?: number;
     },
     @ConnectedSocket() client: Socket,
   ) {
-    const game = await this.wordBattleService.startAIGame(
-      data.mode,
-      data.userId,
-      data.displayName,
-      data.difficulty,
-    );
-    client.emit('game_created', { gameId: game.id });
+    try {
+      const game = await this.wordBattleService.startAIGame(
+        data.mode,
+        data.userId,
+        data.displayName,
+        data.difficulty,
+        data.wager,
+      );
+      client.emit('game_created', { gameId: game.id });
+    } catch (error) {
+      if (!(error instanceof HttpException)) throw error;
+      client.emit('start_failed', { message: error.message });
+    }
   }
 
   @SubscribeMessage('join_game')

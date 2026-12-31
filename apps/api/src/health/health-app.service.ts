@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { reservedRand } from '../common/money-guards';
 
 const VALID_LOG_TYPES = ['workout', 'weight', 'steps', 'water'];
 
@@ -181,7 +182,7 @@ export class HealthAppService {
         include: { practitioner: true },
       }),
       this.prisma.wallet.update({
-        where: { userId: patientId },
+        where: { userId: patientId, balanceMasheleni: { gte: Number(fee) + (await reservedRand(this.prisma, { userId: patientId })) } },
         data: { balanceMasheleni: { decrement: fee } },
       }),
       this.prisma.transaction.create({
@@ -441,7 +442,7 @@ export class HealthAppService {
         include: { items: { include: { product: true } }, pharmacy: true },
       }),
       this.prisma.wallet.update({
-        where: { userId: customerId },
+        where: { userId: customerId, balanceMasheleni: { gte: Number(total) + (await reservedRand(this.prisma, { userId: customerId })) } },
         data: { balanceMasheleni: { decrement: total } },
       }),
       this.prisma.transaction.create({

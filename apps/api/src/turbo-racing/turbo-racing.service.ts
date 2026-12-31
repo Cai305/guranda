@@ -1,5 +1,6 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { addCoins, chargeCoins } from '../common/play-coins';
 import {
   TurboRacingSeatDto,
   FINISH_DISTANCE,
@@ -10,6 +11,9 @@ import {
   CAR_COLORS,
   DEFAULT_CAR_COLOR,
 } from '@mxit2/types';
+
+/** The phone counts the coins it picks up, so what one race can pay is capped. */
+const MAX_RACE_COINS = 150;
 
 interface QueueEntry {
   userId: string;
@@ -113,47 +117,30 @@ export class TurboRacingService {
     const allFinished = seats.every((s) => s.rank !== null);
     const updated = await this.prisma.turboRacingRace.update({
       where: { id: raceId },
-      data: {
-        seats: seats as any,
-        status: allFinished ? 'finished' : 'active',
-      },
+      data: { seats: seats as any },
     });
 
-    if (allFinished) {
-      await this.payoutResults(seats);
-    }
+    if (!allFinished) return updated;
+    // Only the update that closes the race pays it out.
+    const closed = await this.prisma.turboRacingRace.updateMany({
+      where: { id: raceId, status: 'active' },
+      data: { status: 'finished' },
+    });
+    if (closed.count) await this.payoutResults(seats);
 
-    return updated;
+    return { ...updated, status: 'finished' };
   }
 
   private async payoutResults(seats: TurboRacingSeatDto[]) {
     for (const seat of seats) {
       const bonus =
         seat.rank !== null ? (PLACEMENT_BONUS[seat.rank - 1] ?? 0) : 0;
-      const reward = seat.coins + bonus;
-      if (reward <= 0) continue;
-      const wallet = await this.prisma.wallet.findUnique({
-        where: { userId: seat.userId },
-      });
-      if (!wallet) continue;
-      await this.prisma.$transaction([
-        this.prisma.wallet.update({
-          where: { id: wallet.id },
-          data: { balanceMasheleni: { increment: reward } },
-        }),
-        this.prisma.transaction.create({
-          data: {
-            walletId: wallet.id,
-            type: 'RECEIVE',
-            status: 'SUCCESS',
-            amount: reward,
-          },
-        }),
-      ]);
+      const collected = Math.min(Math.max(0, Math.floor(seat.coins)), MAX_RACE_COINS);
+      if (seat.userId) await addCoins(this.prisma, seat.userId, collected + bonus);
     }
   }
 
-  // ---- Car upgrades (bought with Rand) ----
+  // ---- Car upgrades (bought with play coins) ----
 
   async getUpgrades(userId: string) {
     const existing = await this.prisma.turboCarUpgrades.findUnique({
@@ -202,33 +189,15 @@ export class TurboRacingService {
     }
     const cost = costForLevel(nextLevel);
 
-    const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
-    if (!wallet) throw new BadRequestException('Wallet not found');
-    if (Number(wallet.balanceMasheleni) < cost) {
-      throw new BadRequestException(
-        `Not enough R — need ${cost}, have ${wallet.balanceMasheleni}`,
-      );
-    }
-
-    const [, , updated] = await this.prisma.$transaction([
-      this.prisma.wallet.update({
-        where: { id: wallet.id },
-        data: { balanceMasheleni: { decrement: cost } },
-      }),
-      this.prisma.transaction.create({
-        data: {
-          walletId: wallet.id,
-          type: 'PAYMENT',
-          status: 'SUCCESS',
-          amount: -cost,
-        },
-      }),
-      this.prisma.turboCarUpgrades.update({
-        where: { userId },
+    return this.prisma.$transaction(async (tx) => {
+      await chargeCoins(tx, userId, cost);
+      // Two taps must not pay twice for one level.
+      const raised = await tx.turboCarUpgrades.updateMany({
+        where: { userId, [field]: currentLevel },
         data: { [field]: nextLevel },
-      }),
-    ]);
-
-    return updated;
+      });
+      if (!raised.count) throw new ConflictException('That upgrade was already bought');
+      return tx.turboCarUpgrades.findUniqueOrThrow({ where: { userId } });
+    });
   }
 }

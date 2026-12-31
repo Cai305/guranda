@@ -60,7 +60,7 @@ const TOURNAMENTS: Record<string, any> = {
       { rank: 7, name: 'HomeStretch',   team: 'Safe House',    points: 1150, wins: 24, region: 'PE',        matches: 40 },
       { rank: 8, name: 'SafeSquare',    team: 'Dice Kings',    points: 1050, wins: 21, region: 'Gauteng',   matches: 38 },
     ],
-    highlights: ['Speed mode & classic mode rounds', 'Team Ludo bracket', 'Live draws every Sunday', 'MSH wager side matches', 'Leaderboard resets each week'],
+    highlights: ['Speed mode & classic mode rounds', 'Team Ludo bracket', 'Live draws every Sunday', 'Play-coin side matches', 'Leaderboard resets each week'],
     rules: ['Open to all Guranda users', 'Classic Ludo rules apply', '4-player lobbies, 2 advance', 'No quitting after game starts', 'Wager matches played separately'],
   },
   'card-royale': {
@@ -68,7 +68,7 @@ const TOURNAMENTS: Record<string, any> = {
     color: 'from-pink-500 to-rose-600', prizePool: '300K MSH', players: '64',
     status: 'upcoming', startDate: 'Sep 1, 2026', endDate: 'Sep 30, 2026',
     location: 'Online', format: 'Double Elimination',
-    description: 'The highest-stakes card tournament on Guranda. 64 elite card players compete in Five Cards and Cassino with real MSH wagers on every match.',
+    description: 'The highest-stakes card tournament on Guranda. 64 elite card players compete in Five Cards and Cassino with play-coin stakes on every match.',
     prizeBreakdown: [
       { place: '1st Place', prize: '120K MSH', players: '1' },
       { place: '2nd Place', prize: '60K MSH', players: '1' },
@@ -87,8 +87,8 @@ const TOURNAMENTS: Record<string, any> = {
       { rank: 7, name: 'CassinoKing',    team: 'Wild Deck',    points: 2300, wins: 34, region: 'Durban',     matches: 46 },
       { rank: 8, name: 'FullHouse_ZA',   team: 'High Rollers', points: 2150, wins: 31, region: 'Cape Town',  matches: 44 },
     ],
-    highlights: ['Live wager matches', 'Five Cards and Cassino modes', 'Side bet leaderboard', 'MSH buy-in required to enter', 'Weekly warm-up events'],
-    rules: ['Minimum 500 MSH wallet balance to enter', 'Standard Five Cards and Cassino rules', 'No coaching during live matches', 'Wager amounts fixed per round', 'Players must be ID-verified'],
+    highlights: ['Live wager matches', 'Five Cards and Cassino modes', 'Side bet leaderboard', 'Play-coin entry required', 'Weekly warm-up events'],
+    rules: ['Entry is paid in play coins, never money', 'Standard Five Cards and Cassino rules', 'No coaching during live matches', 'Wager amounts fixed per round', 'Players must be ID-verified'],
   },
 }
 

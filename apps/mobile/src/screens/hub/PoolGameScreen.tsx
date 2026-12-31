@@ -21,7 +21,6 @@ import {
 } from '../../games/pool/rules';
 import { chooseShot, PoolDifficulty } from '../../games/pool/ai';
 import { fetchApi } from '../../utils/api';
-import { formatCurrency } from '../../utils/format';
 import GiftButton from '../../components/gifts/GiftButton';
 
 type Mode = 'ai' | 'local' | 'online';
@@ -156,6 +155,7 @@ export default function PoolGameScreen({ navigation, route }: any) {
   const [wagerNote, setWagerNote] = useState('');
   const rafRef = useRef<number | null>(null);
   const settled = useRef(false);
+  const stakedMatch = useRef<string | null>(null); // the server's record of this stake
 
   // ── Online: seats, socket, loading gate ──
   const [seats, setSeats] = useState<{ seatIndex: number; userId: string | null; displayName: string }[]>([]);
@@ -227,50 +227,44 @@ export default function PoolGameScreen({ navigation, route }: any) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOnline, gameId]);
 
-  // ── Wager stake on entry (vs-AI only) ──
-  useEffect(() => {
-    if (wager > 0 && mode === 'ai') {
-      fetchApi('/pool/wager', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'stake', amount: wager }),
+  // ── Play-coin stake against the computer ──
+  const placeStake = useCallback(() => {
+    if (!(wager > 0 && mode === 'ai')) return;
+    fetchApi('/pool/ai-match', { method: 'POST', body: JSON.stringify({ wager }) })
+      .then(async res => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || 'Could not place your stake');
+        stakedMatch.current = data.gameId;
+        setWagerNote(`${wager} coins staked — win to double them`);
       })
-        .then(async res => {
-          if (!res.ok) {
-            const d = await res.json().catch(() => ({}));
-            throw new Error(d.message || 'Could not place wager');
-          }
-          setWagerNote(`${formatCurrency(wager)} staked — win to double it`);
-        })
-        .catch(e => {
-          Alert.alert('Wager failed', e.message, [
-            { text: 'Play for fun', style: 'default' },
-            { text: 'Back', onPress: () => navigation.goBack() },
-          ]);
-        });
-    }
+      .catch(e => {
+        Alert.alert('Stake failed', e.message, [
+          { text: 'Play for fun', style: 'default' },
+          { text: 'Back', onPress: () => navigation.goBack() },
+        ]);
+      });
+  }, [wager, mode, navigation]);
+
+  useEffect(() => {
+    placeStake();
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Wager settlement on game end ──
+  // ── Settlement on game end ──
   useEffect(() => {
     if (state.winner === null || settled.current) return;
     settled.current = true;
-    if (wager > 0 && mode === 'ai') {
-      if (state.winner === 0) {
-        fetchApi('/pool/wager', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'win', amount: wager }),
-        })
-          .then(res => res.ok && setWagerNote(`You won ${formatCurrency(wager * 2)}! 🎉`))
-          .catch(() => {});
-      } else {
-        setWagerNote(`${formatCurrency(wager)} lost to the house`);
-      }
-    }
-  }, [state.winner, wager, mode]);
+    const matchId = stakedMatch.current;
+    if (!matchId) return;
+    stakedMatch.current = null;
+    const won = state.winner === 0;
+    fetchApi(`/pool/ai-match/${matchId}/result`, { method: 'POST', body: JSON.stringify({ won }) })
+      .then(res => res.ok && setWagerNote(won ? `You won ${wager * 2} coins! 🎉` : `${wager} coins lost`))
+      .catch(() => {});
+  }, [state.winner, wager]);
 
   // ── Shot resolution loop ──
   const runShot = useCallback((angle: number, pow: number) => {
@@ -404,7 +398,15 @@ export default function PoolGameScreen({ navigation, route }: any) {
     setState(newPoolState());
     setShooting(false);
     settled.current = false;
-    setWagerNote('');
+    // Starting over mid-game gives up the stake; the new rack is for fun.
+    const matchId = stakedMatch.current;
+    stakedMatch.current = null;
+    if (matchId) {
+      fetchApi(`/pool/ai-match/${matchId}/result`, { method: 'POST', body: JSON.stringify({ won: false }) }).catch(() => {});
+      setWagerNote(`${wager} coins forfeited — this rack is for fun`);
+    } else {
+      setWagerNote('');
+    }
   };
 
   // Small circular avatar (like Ludo's player corners) instead of a wide

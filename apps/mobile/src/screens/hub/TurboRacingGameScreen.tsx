@@ -265,7 +265,7 @@ export default function TurboRacingGameScreen({ navigation, route }: any) {
             <Text style={styles.overlayEmoji}>{myRank === 1 ? '🏆' : '🏁'}</Text>
             <Text style={styles.overlayTitle}>{myRank === 1 ? 'You won!' : `You placed #${myRank ?? '-'}`}</Text>
             <Text style={styles.overlaySub}>
-              {mySeat?.coins ?? 0} coins collected · race paid out to your wallet
+              {mySeat?.coins ?? 0} coins collected · added to your play coins
             </Text>
             <TouchableOpacity style={styles.overlayBtn} onPress={() => navigation.goBack()}>
               <Text style={styles.overlayBtnText}>Back to Lobby</Text>

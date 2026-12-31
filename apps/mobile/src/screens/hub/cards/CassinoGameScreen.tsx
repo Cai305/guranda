@@ -8,7 +8,6 @@ import PlayingCard from '../../../components/cards/PlayingCard';
 import { useTheme } from '../../../context/ThemeContext';
 import { useThemedStyles } from '../../../theme/useThemedStyles';
 import { useAuth } from '../../../context/AuthContext';
-import { fetchApi } from '../../../utils/api';
 import {
   Card,
   CassinoState,
@@ -40,7 +39,6 @@ export default function CassinoGameScreen({ route, navigation }: any) {
   const [mySeat, setMySeat] = useState<number | null>(null);
   const [armedCard, setArmedCard] = useState<Card | null>(null);
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]);
-  const [wagerSettled, setWagerSettled] = useState(false);
   const displayName = user?.displayName || user?.username || 'Player';
 
   // ---- Offline practice ----
@@ -139,19 +137,6 @@ export default function CassinoGameScreen({ route, navigation }: any) {
   const finished = game?.status === 'finished' || state?.status === 'finished';
   const iWon = finished && (state?.winnerSeat === mySeat || (mySeat !== null && state?.winnerTeam === state?.seats[mySeat]?.team));
 
-  const settleWager = async (won: boolean) => {
-    if (offline || wagerSettled || !game?.wager) return;
-    setWagerSettled(true);
-    try {
-      await fetchApi(`/cards/${gameId}/wager`, {
-        method: 'POST',
-        body: JSON.stringify({ action: won ? 'win' : 'stake', amount: game.wager }),
-      });
-    } catch {}
-  };
-  useEffect(() => {
-    if (finished) settleWager(!!iWon);
-  }, [finished]);
 
   const { theme } = useTheme();
   const { COLORS, TYPOGRAPHY } = theme;

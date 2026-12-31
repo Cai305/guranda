@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { reservedRand } from '../common/money-guards';
 
 // Guranda Marketplace: any user can list an item for a fixed price or run
 // an auction. Fixed-price sales settle instantly; auctions accumulate
@@ -260,7 +261,7 @@ export class MarketplaceService {
         throw new BadRequestException('Seller wallet not found');
 
       await tx.wallet.update({
-        where: { id: buyerWallet.id },
+        where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(listing.price) + (await reservedRand(tx, { id: buyerWallet.id })) } },
         data: { balanceMasheleni: { decrement: listing.price } },
       });
       await tx.wallet.update({
@@ -285,7 +286,7 @@ export class MarketplaceService {
       });
 
       const sold = await tx.marketplaceListing.update({
-        where: { id: listingId },
+        where: { id: listingId, status: 'ACTIVE' },
         data: { status: 'SOLD', buyerId, soldAt: new Date() },
       });
 
@@ -418,7 +419,7 @@ export class MarketplaceService {
           throw new Error('insufficient funds at close');
         }
         await tx.wallet.update({
-          where: { id: buyerWallet.id },
+          where: { id: buyerWallet.id, balanceMasheleni: { gte: Number(listing.currentBid) + (await reservedRand(tx, { id: buyerWallet.id })) } },
           data: { balanceMasheleni: { decrement: listing.currentBid } },
         });
         await tx.wallet.update({
@@ -442,7 +443,7 @@ export class MarketplaceService {
           },
         });
         const sold = await tx.marketplaceListing.update({
-          where: { id: listing.id },
+          where: { id: listing.id, status: 'ACTIVE' },
           data: {
             status: 'SOLD',
             buyerId: listing.currentBidderId!,
@@ -477,8 +478,9 @@ export class MarketplaceService {
         { listingId: listing.id, amount: Number(listing.currentBid) },
       );
     } catch {
-      await this.prisma.marketplaceListing.update({
-        where: { id: listing.id },
+      // only while still open: a settlement that lost the race must not undo a sale
+      await this.prisma.marketplaceListing.updateMany({
+        where: { id: listing.id, status: 'ACTIVE' },
         data: { status: 'EXPIRED' },
       });
     }
