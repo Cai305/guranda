@@ -3,17 +3,18 @@
 // by the NestJS server (authoritative online play) and the mobile
 // client (offline/local AI play + board rendering).
 //
-// 1v1 / 2v2 partners / free-for-all. Each player is dealt 10 cards
-// (SA house rule — the traditional game deals 4), 4 cards face up
-// on the table. On a turn a player captures, builds, extends/takes
-// over a build, or trails a card. When every hand empties and the
-// deck still has cards, hands are redealt; when the deck is spent
-// too, the round ends — the last capturer takes any remaining
-// table cards — and the 11-point SA scoring table is applied.
-//
-// Card numeric value for sums/builds: ace = 1, 2-10 = face value.
-// Jack/Queen/King have no numeric value — they only match by rank
-// (this matches standard Cassino; the spec doesn't override it).
+// Played with a 40-card deck (ace to 10, no picture cards).
+// One game is one trip through the deck:
+//   2 players          10 cards each, empty table, two deals
+//   3 players          13 each, 1 card on the table, one deal
+//   4 players / 2 v 2  10 each, empty table, one deal
+// The loser of the previous game starts; the first game is decided
+// by a toss. On a turn a player captures, builds, extends/takes over
+// a build, or trails a card. The top card of an opponent's captured
+// pile can be captured along with table cards, and a player with a
+// build on the table may not just trail (except in the second deal). When the deck is spent the last
+// capturer takes what is left and the 11-point table is applied.
+// With a match target set, games are played until a side reaches it.
 // ============================================================
 
 import type { Card, Suit } from './fiveCardsRules';
@@ -44,20 +45,66 @@ export interface CassinoSeat {
   sweeps: number;
 }
 
+export interface ScoreBreakdown {
+  aces: number;
+  twoSpades: number;
+  fiveSpades: number;
+  tenDiamonds: number;
+  mostSpades: number;
+  mostCards: number;
+}
+
+export interface CassinoGroupResult {
+  groupId: number;
+  seatIndexes: number[];
+  points: number;
+  cards: number;
+  spades: number;
+  breakdown: ScoreBreakdown;
+}
+
+export type CassinoMoveKind = 'capture' | 'build' | 'extendBuild' | 'takeOverBuild' | 'trail';
+
+/** What the last player did, so every screen can show it. */
+export interface CassinoLastMove {
+  number: number;
+  seat: number;
+  kind: CassinoMoveKind;
+  card: Card;
+  taken: Card[];
+  buildValue?: number;
+  /** Seats whose captured pile gave up its top card. */
+  stolenFrom?: number[];
+}
+
 export interface CassinoState {
   deck: Card[];
   table: Card[];
   builds: CassinoBuild[];
   seats: CassinoSeat[];
   currentSeat: number;
+  /** Match score to reach; 0 means a single game decides it. */
   targetScore: number;
   handSize: number;
   lastCapturerSeat: number | null;
+  /** Games dealt in this match. */
   round: number;
   mode: CassinoMatchMode;
   winnerSeat: number | null;
   winnerTeam: number | null;
   status: 'active' | 'finished';
+  // Optional: games saved before these existed do not have them.
+  /** Which deal of this game is being played, and how many there are. */
+  deal?: number;
+  deals?: number;
+  starterSeat?: number;
+  starterReason?: 'toss' | 'lost';
+  /** Tournament games cannot end level; another game is dealt instead. */
+  mustHaveWinner?: boolean;
+  moveNumber?: number;
+  lastMove?: CassinoLastMove | null;
+  /** Scores of the most recently completed game. */
+  lastResult?: CassinoGroupResult[] | null;
 }
 
 function shuffled<T>(arr: T[]): T[] {
@@ -71,15 +118,17 @@ function shuffled<T>(arr: T[]): T[] {
 
 const SUITS: Suit[] = ['S', 'H', 'D', 'C'];
 
+export const DECK_SIZE = 40;
+
 export function createShoe(): Card[] {
   const deck: Card[] = [];
   for (const suit of SUITS) {
-    for (let rank = 1; rank <= 13; rank++) deck.push({ suit, rank });
+    for (let rank = 1; rank <= 10; rank++) deck.push({ suit, rank });
   }
   return shuffled(deck);
 }
 
-/** Numeric value for sums/builds; null for J/Q/K which only match by rank. */
+/** Numeric value for sums/builds; null for J/Q/K, which only old saved games hold. */
 export function cardValue(card: Card): number | null {
   return card.rank >= 1 && card.rank <= 10 ? card.rank : null;
 }
@@ -96,19 +145,40 @@ export interface CassinoSeatInput {
   team?: 0 | 1;
 }
 
+export function handSizeFor(players: number): number {
+  return players === 3 ? 13 : 10;
+}
+
+export function tableCardsFor(players: number): number {
+  return players === 3 ? 1 : 0;
+}
+
+/** Why this table cannot be played, or null when it can. */
+export function tableError(players: number, mode: CassinoMatchMode): string | null {
+  if (players < 2 || players > 4) return 'Cassino is for 2 to 4 players';
+  if (mode === 'TWO_V_TWO' && players !== 4) return '2 vs 2 needs exactly 4 players';
+  if (mode === 'ONE_V_ONE' && players !== 2) return '1 vs 1 needs exactly 2 players';
+  return null;
+}
+
 export function newMatch(
   seatInputs: CassinoSeatInput[],
   mode: CassinoMatchMode,
-  targetScore: number,
-  handSize = 10,
+  targetScore = 0,
+  options: { starterSeat?: number; mustHaveWinner?: boolean } = {},
 ): CassinoState {
+  const players = seatInputs.length;
+  const problem = tableError(players, mode);
+  if (problem) throw new Error(problem);
+
   const seats: CassinoSeat[] = seatInputs.map((s, seatIndex) => ({
     seatIndex,
     userId: s.userId,
     isAI: s.isAI,
     displayName: s.displayName,
     difficulty: s.difficulty,
-    team: s.team,
+    // Partners sit opposite each other.
+    team: mode === 'TWO_V_TWO' ? (s.team ?? ((seatIndex % 2) as 0 | 1)) : undefined,
     hand: [],
     capturedPile: [],
     roundScore: 0,
@@ -122,15 +192,22 @@ export function newMatch(
     seats,
     currentSeat: 0,
     targetScore,
-    handSize,
+    handSize: handSizeFor(players),
     lastCapturerSeat: null,
     round: 0,
     mode,
     winnerSeat: null,
     winnerTeam: null,
     status: 'active',
+    mustHaveWinner: options.mustHaveWinner,
+    moveNumber: 0,
+    lastMove: null,
+    lastResult: null,
   };
-  return dealRound(state);
+  const given = options.starterSeat;
+  return given !== undefined && given >= 0 && given < players
+    ? dealRound(state, given, 'lost')
+    : dealRound(state, Math.floor(Math.random() * players), 'toss');
 }
 
 function cloneState(state: CassinoState): CassinoState {
@@ -147,11 +224,15 @@ function cloneState(state: CassinoState): CassinoState {
   };
 }
 
-/** Fresh shuffle + deal for a new round (hand-size cards/player, 4 on the table). */
-export function dealRound(state: CassinoState): CassinoState {
+/** Fresh shuffle and first deal of a new game. */
+export function dealRound(state: CassinoState, starterSeat = 0, reason: 'toss' | 'lost' = 'toss'): CassinoState {
   const next = cloneState(state);
+  const players = next.seats.length;
+  next.handSize = handSizeFor(players);
   next.deck = createShoe();
-  next.table = next.deck.splice(0, 4);
+  next.table = next.deck.splice(0, tableCardsFor(players));
+  next.deals = Math.ceil(next.deck.length / (players * next.handSize));
+  next.deal = 1;
   next.builds = [];
   next.lastCapturerSeat = null;
   next.round += 1;
@@ -160,7 +241,9 @@ export function dealRound(state: CassinoState): CassinoState {
     seat.capturedPile = [];
     seat.roundScore = 0;
   }
-  next.currentSeat = 0;
+  next.starterSeat = starterSeat;
+  next.starterReason = reason;
+  next.currentSeat = starterSeat;
   return next;
 }
 
@@ -178,12 +261,11 @@ function redealIfAllHandsEmpty(state: CassinoState): CassinoState {
   if (next.deck.length === 0 && next.seats.every((s) => s.hand.length === 0)) {
     return endRound(next);
   }
+  next.deal = (next.deal ?? 1) + 1;
   return next;
 }
 
 // ---- Legal move enumeration ----
-
-export type CassinoMoveKind = 'capture' | 'build' | 'extendBuild' | 'takeOverBuild' | 'trail';
 
 export interface CassinoMove {
   kind: CassinoMoveKind;
@@ -193,14 +275,43 @@ export interface CassinoMove {
   buildValue?: number;
 }
 
-/** Every subset of the table's loose cards (bounded — table is small). */
-function subsetsOf<T>(items: T[]): T[][] {
-  const result: T[][] = [[]];
-  for (const item of items) {
-    const additions = result.map((s) => [...s, item]);
-    result.push(...additions);
-  }
-  return result.filter((s) => s.length > 0);
+/**
+ * Non-empty subsets of the loose cards whose values add up to at most `limit`.
+ * Branches that overshoot are cut, so a crowded table stays cheap.
+ */
+function subsetsUpTo(items: Takeable[], limit: number): { ids: string[]; sum: number }[] {
+  const result: { ids: string[]; sum: number }[] = [];
+  const walk = (from: number, chosen: string[], sum: number) => {
+    for (let i = from; i < items.length; i++) {
+      const next = sum + (cardValue(items[i].card) ?? 0);
+      if (next > limit) continue;
+      const picked = [...chosen, items[i].id];
+      result.push({ ids: picked, sum: next });
+      walk(i + 1, picked, next);
+    }
+  };
+  walk(0, [], 0);
+  return result;
+}
+
+/** A loose card a move can use: on the table, or on top of an opponent's pile. */
+interface Takeable {
+  id: string;
+  card: Card;
+}
+
+const PILE = 'pile:';
+
+function opponentTops(state: CassinoState, seatIndex: number): Takeable[] {
+  return state.seats
+    .filter((s) => teamOf(state, s.seatIndex) !== teamOf(state, seatIndex) && s.capturedPile.length > 0)
+    .map((s) => ({ id: `${PILE}${s.seatIndex}`, card: s.capturedPile[s.capturedPile.length - 1] }));
+}
+
+/** A build of your own ties you to it, except in the second deal of two-player games. */
+function tiedToBuild(state: CassinoState, seatIndex: number): boolean {
+  const lastOfTwo = (state.deals ?? 1) > 1 && state.deal === state.deals;
+  return !lastOfTwo && state.builds.some((b) => b.ownerSeat === seatIndex);
 }
 
 export function legalMoves(state: CassinoState, seatIndex: number): CassinoMove[] {
@@ -208,22 +319,25 @@ export function legalMoves(state: CassinoState, seatIndex: number): CassinoMove[
   const moves: CassinoMove[] = [];
   if (state.status !== 'active' || state.currentSeat !== seatIndex) return moves;
 
+  const loose: Takeable[] = state.table.map((card) => ({ id: cardKey(card), card }));
+  const takeable = [...loose, ...opponentTops(state, seatIndex)];
+
   for (const played of seat.hand) {
     const value = cardValue(played);
 
-    // Rank-match captures (loose table cards sharing the played card's rank).
-    const rankMatches = state.table.filter((c) => c.rank === played.rank);
+    // Rank-match captures (loose cards sharing the played card's rank).
+    const rankMatches = takeable.filter((t) => t.card.rank === played.rank);
     if (rankMatches.length > 0) {
-      moves.push({ kind: 'capture', card: played, targetIds: rankMatches.map(cardKey) });
+      moves.push({ kind: 'capture', card: played, targetIds: rankMatches.map((t) => t.id) });
     }
 
-    // Sum-match captures over loose numeric table cards.
+    // Sum-match captures over loose numeric cards.
     if (value !== null) {
-      const numericTable = state.table.filter((c) => cardValue(c) !== null);
-      for (const subset of subsetsOf(numericTable)) {
-        const sum = subset.reduce((acc, c) => acc + (cardValue(c) ?? 0), 0);
-        if (sum === value) {
-          moves.push({ kind: 'capture', card: played, targetIds: subset.map(cardKey) });
+      const numeric = (items: Takeable[]) => items.filter((t) => cardValue(t.card) !== null);
+      const matched = rankMatches.map((t) => t.id).sort().join();
+      for (const subset of subsetsUpTo(numeric(takeable), value)) {
+        if (subset.sum === value && [...subset.ids].sort().join() !== matched) {
+          moves.push({ kind: 'capture', card: played, targetIds: subset.ids });
         }
       }
       // Captures of existing builds whose value matches.
@@ -236,15 +350,14 @@ export function legalMoves(state: CassinoState, seatIndex: number): CassinoMove[
       // Builds: combine the played card with a numeric table subset to reach
       // a value the player holds another card to capture later.
       const restOfHand = seat.hand.filter((c) => c !== played);
-      for (const subset of subsetsOf(numericTable)) {
-        const buildValue = value + subset.reduce((acc, c) => acc + (cardValue(c) ?? 0), 0);
-        if (buildValue > 10) continue;
+      for (const subset of subsetsUpTo(numeric(loose), 10 - value)) {
+        const buildValue = value + subset.sum;
         const canCapture = restOfHand.some((c) => cardValue(c) === buildValue || c.rank === buildValue);
         if (canCapture) {
           moves.push({
             kind: 'build',
             card: played,
-            targetIds: subset.map(cardKey),
+            targetIds: subset.ids,
             buildValue,
           });
         }
@@ -270,6 +383,10 @@ export function legalMoves(state: CassinoState, seatIndex: number): CassinoMove[
 
     moves.push({ kind: 'trail', card: played, targetIds: [] });
   }
+  // Tied to a build you may only trail when there is nothing else to do.
+  if (tiedToBuild(state, seatIndex) && moves.some((m) => m.kind !== 'trail')) {
+    return moves.filter((m) => m.kind !== 'trail');
+  }
   return moves;
 }
 
@@ -280,6 +397,11 @@ function removeFromHand(seat: CassinoSeat, card: Card) {
   if (idx === -1) return false;
   seat.hand.splice(idx, 1);
   return true;
+}
+
+function record(state: CassinoState, move: Omit<CassinoLastMove, 'number'>) {
+  state.moveNumber = (state.moveNumber ?? 0) + 1;
+  state.lastMove = { number: state.moveNumber, ...move };
 }
 
 function advanceTurn(state: CassinoState): CassinoState {
@@ -311,7 +433,17 @@ export function capture(
   removeFromHand(seat, playedCard);
 
   const capturedCards: Card[] = [playedCard];
+  const stolenFrom: number[] = [];
   for (const targetId of targetIds) {
+    if (targetId.startsWith(PILE)) {
+      const owner = Number(targetId.slice(PILE.length));
+      const top = next.seats[owner].capturedPile.pop();
+      if (top) {
+        capturedCards.push(top);
+        stolenFrom.push(owner);
+      }
+      continue;
+    }
     const buildIdx = next.builds.findIndex((b) => b.id === targetId);
     if (buildIdx !== -1) {
       capturedCards.push(...next.builds[buildIdx].cards);
@@ -324,10 +456,19 @@ export function capture(
       next.table.splice(tableIdx, 1);
     }
   }
-  seat.capturedPile.push(...capturedCards);
+  // Stacked in order, lowest on top: that is the card an opponent can take back.
+  seat.capturedPile.push(...[...capturedCards].sort((a, b) => b.rank - a.rank));
   next.lastCapturerSeat = seatIndex;
+  record(next, {
+    seat: seatIndex,
+    kind: 'capture',
+    card: playedCard,
+    taken: capturedCards.slice(1),
+    stolenFrom: stolenFrom.length ? stolenFrom : undefined,
+  });
 
-  if (next.table.length === 0 && next.builds.length === 0) {
+  const clearedTable = targetIds.some((id) => !id.startsWith(PILE));
+  if (clearedTable && next.table.length === 0 && next.builds.length === 0) {
     seat.sweeps += 1;
   }
 
@@ -372,6 +513,7 @@ export function build(
     cards: buildCards,
     value: buildValue,
   });
+  record(next, { seat: seatIndex, kind: 'build', card: playedCard, taken: buildCards.slice(1), buildValue });
 
   return { state: advanceTurn(next) };
 }
@@ -400,6 +542,13 @@ export function extendOrTakeOverBuild(
   removeFromHand(seat, addedCard);
 
   const buildIdx = next.builds.findIndex((b) => b.id === buildId);
+  record(next, {
+    seat: seatIndex,
+    kind: next.builds[buildIdx].ownerSeat === seatIndex ? 'extendBuild' : 'takeOverBuild',
+    card: addedCard,
+    taken: next.builds[buildIdx].cards,
+    buildValue: newValue,
+  });
   next.builds[buildIdx] = {
     ...next.builds[buildIdx],
     cards: [...next.builds[buildIdx].cards, addedCard],
@@ -421,7 +570,11 @@ export function trail(
   const next = cloneState(state);
   const seat = next.seats[seatIndex];
   if (!removeFromHand(seat, card)) return { state, error: 'That card is not in your hand' };
+  if (!legalMoves(state, seatIndex).some((m) => m.kind === 'trail' && cardKey(m.card) === cardKey(card))) {
+    return { state, error: 'You have a build on the table: play to it or capture' };
+  }
   next.table.push(card);
+  record(next, { seat: seatIndex, kind: 'trail', card, taken: [] });
 
   return { state: advanceTurn(next) };
 }
@@ -436,18 +589,7 @@ function teamOf(state: CassinoState, seatIndex: number): number {
   return state.mode === 'TWO_V_TWO' ? (state.seats[seatIndex].team ?? seatIndex % 2) : seatIndex;
 }
 
-export interface ScoreBreakdown {
-  aces: number;
-  twoSpades: number;
-  fiveSpades: number;
-  tenDiamonds: number;
-  mostSpades: number;
-  mostCards: number;
-}
-
-export function scoreRound(
-  state: CassinoState,
-): { groupId: number; seatIndexes: number[]; points: number; breakdown: ScoreBreakdown }[] {
+export function scoreRound(state: CassinoState): CassinoGroupResult[] {
   // Remaining table cards (and any un-captured builds) go to the last capturer.
   const groups = new Map<number, { seatIndexes: number[]; pile: Card[] }>();
   for (const seat of state.seats) {
@@ -458,7 +600,7 @@ export function scoreRound(
     entry.pile.push(...seat.capturedPile);
   }
 
-  const results: { groupId: number; seatIndexes: number[]; points: number; breakdown: ScoreBreakdown }[] = [];
+  const results: CassinoGroupResult[] = [];
   const breakdowns = new Map<number, ScoreBreakdown>();
   for (const [groupId] of groups) {
     breakdowns.set(groupId, {
@@ -503,9 +645,37 @@ export function scoreRound(
   for (const [groupId, entry] of groups) {
     const bd = breakdowns.get(groupId)!;
     const points = bd.aces + bd.twoSpades + bd.fiveSpades + bd.tenDiamonds + bd.mostSpades + bd.mostCards;
-    results.push({ groupId, seatIndexes: entry.seatIndexes, points, breakdown: bd });
+    results.push({
+      groupId,
+      seatIndexes: entry.seatIndexes,
+      points,
+      cards: entry.pile.length,
+      spades: entry.pile.filter((c) => c.suit === 'S').length,
+      breakdown: bd,
+    });
   }
   return results;
+}
+
+/**
+ * Who starts the next game: the side that lost, taking the first of its seats
+ * after whoever started last. Undefined when everyone finished level (toss).
+ */
+export function loserSeat(state: CassinoState): number | undefined {
+  const total = (seatIndex: number) =>
+    state.status === 'finished' ? state.seats[seatIndex].matchScore : state.seats[seatIndex].roundScore;
+  const scores = state.seats.map((s) => total(s.seatIndex));
+  const low = Math.min(...scores);
+  if (low === Math.max(...scores)) return undefined;
+
+  const losing = [...new Set(state.seats.filter((s) => scores[s.seatIndex] === low).map((s) => teamOf(state, s.seatIndex)))];
+  const group = losing[Math.floor(Math.random() * losing.length)];
+  const players = state.seats.length;
+  for (let step = 1; step <= players; step++) {
+    const seatIndex = ((state.starterSeat ?? 0) + step) % players;
+    if (teamOf(state, seatIndex) === group) return seatIndex;
+  }
+  return undefined;
 }
 
 export function endRound(state: CassinoState): CassinoState {
@@ -517,30 +687,38 @@ export function endRound(state: CassinoState): CassinoState {
   next.table = [];
   next.builds = [];
 
-  const scores = scoreRound(next);
-  for (const result of scores) {
+  const results = scoreRound(next);
+  next.lastResult = results;
+  for (const result of results) {
     for (const seatIndex of result.seatIndexes) {
+      // Partners share their side's score; it is not split between them.
       next.seats[seatIndex].roundScore = result.points;
-      next.seats[seatIndex].matchScore += result.points / result.seatIndexes.length;
+      next.seats[seatIndex].matchScore += result.points;
     }
   }
 
-  const reachedTarget = scores.find((r) => {
-    const groupTotal = next.seats.find((s) => s.seatIndex === r.seatIndexes[0])!.matchScore;
-    return groupTotal >= next.targetScore;
-  });
+  const totals = results.map((r) => ({ result: r, total: next.seats[r.seatIndexes[0]].matchScore }));
+  const best = Math.max(...totals.map((t) => t.total));
+  const leaders = totals.filter((t) => t.total === best);
+  const single = !(next.targetScore > 0);
+  const over = single
+    ? leaders.length === 1 || !next.mustHaveWinner
+    : best >= next.targetScore && leaders.length === 1;
 
-  if (reachedTarget) {
+  if (over) {
     next.status = 'finished';
-    if (next.mode === 'TWO_V_TWO') {
-      next.winnerTeam = reachedTarget.groupId;
-    } else {
-      next.winnerSeat = reachedTarget.seatIndexes[0];
+    // A level single game is a draw: no winner is recorded.
+    if (leaders.length === 1) {
+      if (next.mode === 'TWO_V_TWO') next.winnerTeam = leaders[0].result.groupId;
+      else next.winnerSeat = leaders[0].result.seatIndexes[0];
     }
     return next;
   }
 
-  return dealRound(next);
+  const starter = loserSeat(next);
+  return starter === undefined
+    ? dealRound(next, Math.floor(Math.random() * next.seats.length), 'toss')
+    : dealRound(next, starter, 'lost');
 }
 
 // ---- Anti-cheat: redact hidden information before broadcasting ----
@@ -605,6 +783,11 @@ export function pickAIMove(
       if (build) capturedCards.push(...build.cards);
       const tableCard = state.table.find((c) => `${c.suit}${c.rank}` === id);
       if (tableCard) capturedCards.push(tableCard);
+      if (id.startsWith(PILE)) {
+        // Taking an opponent's card also takes it away from them.
+        const pile = state.seats[Number(id.slice(PILE.length))].capturedPile;
+        capturedCards.push(pile[pile.length - 1], pile[pile.length - 1]);
+      }
     }
     return scoreValueOfCards(capturedCards);
   };

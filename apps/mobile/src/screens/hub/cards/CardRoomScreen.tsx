@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, Share, KeyboardAvoidingView, Platform, Image } from 'react-native';
+import { View, Text, TouchableOpacity, FlatList, Share, KeyboardAvoidingView, Platform, Image, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { Socket } from 'socket.io-client';
@@ -26,6 +26,7 @@ export default function CardRoomScreen({ route, navigation }: any) {
   const [room, setRoom] = useState<any>(null);
   const [chat, setChat] = useState<ChatEntry[]>([]);
   const [message, setMessage] = useState('');
+  const [teams, setTeams] = useState(false);
   const displayName = user?.displayName || user?.username || 'Player';
   const chatListRef = useRef<FlatList>(null);
 
@@ -59,17 +60,23 @@ export default function CardRoomScreen({ route, navigation }: any) {
     sock.on('room_reaction', (data: any) => {
       setChat((c) => [...c, { kind: 'reaction', displayName: '', content: data.emoji, at: data.at }]);
     });
-    sock.on('invalid_action', (data: { reason: string }) => console.warn('invalid_action', data.reason));
+    sock.on('invalid_action', (data: { reason: string }) => Alert.alert('Not yet', data.reason));
 
     return () => { sock.disconnect(); };
   }, [user?.userId]);
 
   const isHost = room && user && room.hostId === user.userId;
-  const canStart = (room?.participants?.length ?? 0) >= 2;
+  const seated = room?.participants?.length ?? 0;
+  const isCassino = room?.mode === 'CASSINO';
+  const canStart = seated >= 2 && (!isCassino || seated <= 4);
 
   const startGame = () => {
     if (!roomId || !user) return;
-    socket?.emit('start_room_game', { roomId, hostId: user.userId });
+    socket?.emit('start_room_game', {
+      roomId,
+      hostId: user.userId,
+      cassinoMode: isCassino ? (seated === 4 && teams ? 'TWO_V_TWO' : seated === 2 ? 'ONE_V_ONE' : 'FFA') : undefined,
+    });
   };
 
   const sendMessage = () => {
@@ -125,6 +132,8 @@ export default function CardRoomScreen({ route, navigation }: any) {
       backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, paddingVertical: 14, alignItems: 'center',
     },
     startBtnDisabled: { opacity: 0.4 },
+    teamsToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: SPACING.lg, marginTop: SPACING.md },
+    teamsText: { color: COLORS.text, fontSize: 13, flexShrink: 1 },
     startBtnText: { color: '#fff', fontWeight: '800' },
     chatArea: { flex: 1, marginTop: SPACING.md, borderTopWidth: 1, borderTopColor: COLORS.glassBorder },
     chatLine: { color: COLORS.text, fontSize: 13, marginBottom: 4 },
@@ -189,9 +198,16 @@ export default function CardRoomScreen({ route, navigation }: any) {
         )}
       />
 
+      {isHost && isCassino && seated === 4 && (
+        <TouchableOpacity style={styles.teamsToggle} onPress={() => setTeams((t) => !t)} accessibilityRole="switch" accessibilityState={{ checked: teams }}>
+          <Ionicons name={teams ? 'checkbox' : 'square-outline'} size={20} color={COLORS.primary} />
+          <Text style={styles.teamsText}>2 vs 2: 1st and 3rd player against 2nd and 4th</Text>
+        </TouchableOpacity>
+      )}
+
       {isHost && (
         <TouchableOpacity style={[styles.startBtn, !canStart && styles.startBtnDisabled]} onPress={startGame} disabled={!canStart}>
-          <Text style={styles.startBtnText}>{canStart ? 'Start Game' : 'Need at least 2 players'}</Text>
+          <Text style={styles.startBtnText}>{canStart ? 'Start Game' : seated < 2 ? 'Need at least 2 players' : 'Cassino seats 4 at most'}</Text>
         </TouchableOpacity>
       )}
 

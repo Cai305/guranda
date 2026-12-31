@@ -12,6 +12,7 @@ import {
   cardValue,
   sanitizeCassinoStateForSeat,
   sanitizeCassinoStateForSpectator,
+  loserSeat,
 } from './cassinoRules';
 
 function c(suit: Card['suit'], rank: number): Card {
@@ -27,23 +28,129 @@ function baseState(overrides: Partial<CassinoState> = {}): CassinoState {
     'ONE_V_ONE',
     11,
   );
-  return { ...state, deck: [], builds: [], table: [], ...overrides };
+  return { ...state, currentSeat: 0, deck: [], builds: [], table: [], ...overrides };
 }
 
-describe('newMatch / dealRound', () => {
-  it('deals 10 cards to each of 2 players and 4 to the table', () => {
-    const state = newMatch(
-      [
-        { userId: 'a', isAI: false, displayName: 'A' },
-        { userId: 'b', isAI: false, displayName: 'B' },
-      ],
-      'ONE_V_ONE',
-      11,
-    );
-    expect(state.seats[0].hand).toHaveLength(10);
-    expect(state.seats[1].hand).toHaveLength(10);
-    expect(state.table).toHaveLength(4);
-    expect(state.deck).toHaveLength(52 - 20 - 4);
+const players = (n: number) =>
+  Array.from({ length: n }, (_, i) => ({ userId: `p${i}`, isAI: false, displayName: `P${i}` }));
+
+/** Plays every turn by throwing the first card, until the game ends or `stop` says so. */
+function trailOut(state: CassinoState, stop: (s: CassinoState) => boolean = () => false): CassinoState {
+  let next = state;
+  while (next.status === 'active' && !stop(next)) {
+    next = trail(next, next.currentSeat, next.seats[next.currentSeat].hand[0]).state;
+  }
+  return next;
+}
+
+describe('dealing', () => {
+  it.each([
+    [2, 'ONE_V_ONE', 10, 0, 20, 2],
+    [3, 'FFA', 13, 1, 0, 1],
+    [4, 'FFA', 10, 0, 0, 1],
+    [4, 'TWO_V_TWO', 10, 0, 0, 1],
+  ] as const)('%i players (%s)', (n, mode, hand, table, left, deals) => {
+    const state = newMatch(players(n), mode);
+    for (const seat of state.seats) expect(seat.hand).toHaveLength(hand);
+    expect(state.table).toHaveLength(table);
+    expect(state.deck).toHaveLength(left);
+    expect(state.deals).toBe(deals);
+  });
+
+  it('uses 40 different cards, ace to 10', () => {
+    const state = newMatch(players(3), 'FFA');
+    const all = [...state.table, ...state.seats.flatMap((s) => s.hand)];
+    expect(new Set(all.map((x) => x.suit + x.rank)).size).toBe(40);
+    expect(Math.max(...all.map((x) => x.rank))).toBe(10);
+  });
+
+  it('refuses tables that cannot be played', () => {
+    expect(() => newMatch(players(5), 'FFA')).toThrow('2 to 4');
+    expect(() => newMatch(players(3), 'TWO_V_TWO')).toThrow('exactly 4');
+    expect(() => newMatch(players(3), 'ONE_V_ONE')).toThrow('exactly 2');
+  });
+
+  it('sits partners opposite each other', () => {
+    const state = newMatch(players(4), 'TWO_V_TWO');
+    expect(state.seats.map((s) => s.team)).toEqual([0, 1, 0, 1]);
+  });
+});
+
+describe('who starts', () => {
+  it('tosses for the first game', () => {
+    const starters = new Set(Array.from({ length: 60 }, () => newMatch(players(3), 'FFA').currentSeat));
+    expect([...starters].sort()).toEqual([0, 1, 2]);
+    expect(newMatch(players(2), 'ONE_V_ONE').starterReason).toBe('toss');
+  });
+
+  it('lets the previous loser start', () => {
+    const state = newMatch(players(3), 'FFA', 0, { starterSeat: 2 });
+    expect(state.currentSeat).toBe(2);
+    expect(state.starterReason).toBe('lost');
+  });
+
+  it('names the lowest scorer as the loser', () => {
+    const state = newMatch(players(3), 'FFA');
+    state.status = 'finished';
+    state.seats.forEach((s, i) => (s.matchScore = [6, 1, 4][i]));
+    expect(loserSeat(state)).toBe(1);
+  });
+
+  it('picks a player from the losing team, and nobody after a draw', () => {
+    const state = newMatch(players(4), 'TWO_V_TWO', 0, { starterSeat: 0 });
+    state.status = 'finished';
+    state.seats.forEach((s) => (s.matchScore = s.team === 0 ? 8 : 3));
+    expect(loserSeat(state)).toBe(1);
+    state.seats.forEach((s) => (s.matchScore = 5.5));
+    expect(loserSeat(state)).toBeUndefined();
+  });
+});
+
+describe('a whole game', () => {
+  it('1 vs 1 plays two deals and then finishes', () => {
+    const second = trailOut(newMatch(players(2), 'ONE_V_ONE'), (s) => s.deal === 2);
+    expect(second.status).toBe('active');
+    expect(second.seats[0].hand).toHaveLength(10);
+    expect(second.currentSeat).toBe(second.starterSeat);
+    expect(trailOut(second).status).toBe('finished');
+  });
+
+  it.each([3, 4])('%i players finish after one deal', (n) => {
+    const done = trailOut(newMatch(players(n), 'FFA'));
+    expect(done.status).toBe('finished');
+    expect(done.moveNumber).toBe(n === 3 ? 39 : 40);
+  });
+
+  // Nobody captures in these two, so every side scores nothing.
+  it('records a level game as a draw', () => {
+    const done = trailOut(newMatch(players(2), 'ONE_V_ONE'));
+    expect(done.winnerSeat).toBeNull();
+    expect(done.lastResult).toHaveLength(2);
+  });
+
+  it('deals again when a winner is required', () => {
+    const state = newMatch(players(2), 'ONE_V_ONE', 0, { mustHaveWinner: true });
+    const next = trailOut(state, (s) => s.round === 2);
+    expect(next.status).toBe('active');
+    expect(next.seats[0].hand).toHaveLength(10);
+  });
+
+  it('keeps dealing games until a match target is reached', () => {
+    const next = trailOut(newMatch(players(2), 'ONE_V_ONE', 21), (s) => s.round === 2);
+    expect(next.status).toBe('active');
+  });
+
+  it('remembers the last move', () => {
+    const state = baseState({ table: [c('H', 7)] });
+    state.seats[0].hand = [c('S', 7), c('D', 2)];
+    const after = capture(state, 0, c('S', 7), ['H7']).state;
+    expect(after.lastMove).toMatchObject({ seat: 0, kind: 'capture', card: c('S', 7), taken: [c('H', 7)] });
+  });
+
+  it('lists a capture once', () => {
+    const state = baseState({ table: [c('H', 7)] });
+    state.seats[0].hand = [c('S', 7)];
+    expect(legalMoves(state, 0).filter((m) => m.kind === 'capture')).toHaveLength(1);
   });
 });
 
@@ -151,6 +258,56 @@ describe('trail', () => {
     expect(result.error).toBeUndefined();
     expect(result.state.table).toEqual([c('S', 2)]);
     expect(result.state.currentSeat).toBe(1);
+  });
+});
+
+describe('South African plays', () => {
+  it("takes the top card of an opponent's pile together with a table card", () => {
+    const state = baseState({ table: [c('H', 4)] });
+    state.seats[0].hand = [c('S', 7), c('D', 2)];
+    state.seats[1].capturedPile = [c('C', 9), c('C', 3)];
+    const result = capture(state, 0, c('S', 7), ['H4', 'pile:1']);
+    expect(result.error).toBeUndefined();
+    expect(result.state.seats[1].capturedPile).toEqual([c('C', 9)]);
+    expect(result.state.seats[0].capturedPile).toHaveLength(3);
+    expect(result.state.seats[0].capturedPile.at(-1)).toEqual(c('C', 3)); // lowest on top
+    expect(result.state.lastMove?.stolenFrom).toEqual([1]);
+  });
+
+  it('only reaches the top card, and never a partner', () => {
+    const state = newMatch(players(4), 'TWO_V_TWO');
+    Object.assign(state, { currentSeat: 0, table: [], builds: [] });
+    state.seats[0].hand = [c('S', 9), c('D', 3)];
+    state.seats[1].capturedPile = [c('C', 9), c('C', 3)];
+    state.seats[2].capturedPile = [c('H', 9)];
+    const captures = legalMoves(state, 0).filter((m) => m.kind === 'capture');
+    expect(captures.map((m) => [m.card.rank, m.targetIds])).toEqual([[3, ['pile:1']]]);
+  });
+
+  const built = () =>
+    baseState({
+      table: [c('H', 5)],
+      builds: [{ id: 'b1', ownerSeat: 0, cards: [c('S', 3), c('H', 4)], value: 7 }],
+    });
+
+  it('will not let a player with a build just throw a card', () => {
+    const state = built();
+    state.seats[0].hand = [c('D', 7), c('S', 2)];
+    expect(legalMoves(state, 0).some((m) => m.kind === 'trail')).toBe(false);
+    expect(trail(state, 0, c('S', 2)).error).toMatch('build on the table');
+  });
+
+  it('allows it when nothing else can be played', () => {
+    const state = built();
+    state.seats[0].hand = [c('S', 2)];
+    expect(trail(state, 0, c('S', 2)).error).toBeUndefined();
+  });
+
+  it('allows it in the second deal of a two-player game', () => {
+    const state = built();
+    state.deal = 2;
+    state.seats[0].hand = [c('D', 7), c('S', 2)];
+    expect(trail(state, 0, c('S', 2)).error).toBeUndefined();
   });
 });
 

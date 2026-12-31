@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import {
   Card,
@@ -25,6 +25,8 @@ import {
   sanitizeCassinoStateForSeat,
   sanitizeCassinoStateForSpectator,
   pickAIMove as pickCassinoAIMove,
+  tableError,
+  loserSeat,
 } from '@mxit2/types';
 
 export type CardGameMode = 'FIVE_CARDS' | 'CASSINO';
@@ -44,6 +46,7 @@ interface SeatInput {
 }
 
 const AI_NAME = 'Guranda Bot';
+const TABLE_BOTS = ['Bot Thabo', 'Bot Lerato', 'Bot Sipho'];
 
 @Injectable()
 export class CardsService {
@@ -129,9 +132,16 @@ export class CardsService {
       ranked?: boolean;
       roomId?: string;
       tournamentMatchId?: string;
+      /** Whoever lost the previous game; left out, the start is tossed. */
+      starterSeat?: number;
     } = {},
   ) {
-    const cassinoMode = options.cassinoMode ?? 'ONE_V_ONE';
+    // Two players play 1 v 1; more play for themselves unless teams were asked for.
+    const cassinoMode: CassinoMatchMode =
+      options.cassinoMode === 'TWO_V_TWO' ? 'TWO_V_TWO' : seats.length === 2 ? 'ONE_V_ONE' : 'FFA';
+    const problem = tableError(seats.length, cassinoMode);
+    if (problem) throw new BadRequestException(problem);
+    seats = seats.map((s, i) => ({ ...s, team: cassinoMode === 'TWO_V_TWO' ? ((i % 2) as 0 | 1) : undefined }));
     const state = newCassinoMatch(
       seats.map((s) => ({
         userId: s.userId,
@@ -141,7 +151,9 @@ export class CardsService {
         team: s.team,
       })),
       cassinoMode,
-      options.targetScore ?? 11,
+      options.targetScore ?? 0,
+      // A tournament bracket needs a winner.
+      { starterSeat: options.starterSeat, mustHaveWinner: !!options.tournamentMatchId },
     );
     return this.prisma.cardGame.create({
       data: {
@@ -169,9 +181,10 @@ export class CardsService {
       cassinoMode?: CassinoMatchMode;
       targetScore?: number;
       wager?: number;
+      players?: number;
     } = {},
   ) {
-    const seats: SeatInput[] = [
+    let seats: SeatInput[] = [
       { userId, displayName, isAI: false },
       { userId: null, displayName: AI_NAME, isAI: true, difficulty },
     ];
@@ -181,8 +194,14 @@ export class CardsService {
         wager: options.wager,
       });
     }
+    const players =
+      options.cassinoMode === 'TWO_V_TWO' ? 4 : Math.min(4, Math.max(2, Math.floor(Number(options.players) || 2)));
+    if (players > 2) {
+      // In 2 v 2 the bot in seat 2, across the table, is the player's partner.
+      seats = [seats[0], ...TABLE_BOTS.slice(0, players - 1).map((name) => ({ userId: null, displayName: name, isAI: true, difficulty }))];
+    }
     return this.createCassinoGame(seats, userId, {
-      cassinoMode: options.cassinoMode ?? 'ONE_V_ONE',
+      cassinoMode: options.cassinoMode,
       targetScore: options.targetScore,
       wager: options.wager,
     });
@@ -198,8 +217,11 @@ export class CardsService {
     return idx === -1 ? null : idx;
   }
 
-  aiSeatIndex(game: { seats: any }): number | null {
+  /** The bot whose turn it is, or else the first bot at the table. */
+  aiSeatIndex(game: { seats: any; state?: any }): number | null {
     const seats = game.seats as any[];
+    const current: number | undefined = (game.state as any)?.currentSeat;
+    if (current !== undefined && seats[current]?.isAI) return current;
     const idx = seats.findIndex((s) => s.isAI);
     return idx === -1 ? null : idx;
   }
@@ -252,6 +274,8 @@ export class CardsService {
     const startedAt = new Date(game.createdAt).getTime();
     const fastestWinMs = Date.now() - startedAt;
 
+    const draw = winnerSeat === null && winnerTeam === null;
+
     for (const seat of seats) {
       if (!seat.userId) continue; // AI seats have no stats row
       const isWinner =
@@ -268,18 +292,18 @@ export class CardsService {
           userId: seat.userId,
           mode: game.mode,
           wins: isWinner ? 1 : 0,
-          losses: isWinner ? 0 : 1,
+          losses: isWinner || draw ? 0 : 1,
           gamesPlayed: 1,
           fastestWinMs: isWinner ? fastestWinMs : null,
           sweeps,
-          rating: 1200 + (isWinner ? 8 : -8),
+          rating: 1200 + (draw ? 0 : isWinner ? 8 : -8),
         },
         update: {
           wins: { increment: isWinner ? 1 : 0 },
-          losses: { increment: isWinner ? 0 : 1 },
+          losses: { increment: isWinner || draw ? 0 : 1 },
           gamesPlayed: { increment: 1 },
           sweeps: { increment: sweeps },
-          rating: { increment: isWinner ? 8 : -8 },
+          rating: { increment: draw ? 0 : isWinner ? 8 : -8 },
           ...(isWinner
             ? {
                 fastestWinMs: {
@@ -452,6 +476,32 @@ export class CardsService {
     });
     await this.logMove(gameId, aiSeat, move.kind, { card: move.card, targetIds: move.targetIds }, result.state);
     return { game: await this.finalizeIfDone(updated) };
+  }
+
+  // ---- Play again ----
+
+  private rematches = new Map<string, Promise<string>>();
+
+  /** A new game with the same seats, started by whoever lost the last one. */
+  async cassinoRematch(gameId: string, userId: string): Promise<string | null> {
+    const game = await this.getGame(gameId);
+    if (!game || game.mode !== 'CASSINO' || game.status !== 'finished') return null;
+    if (game.tournamentMatchId || this.seatOf(game, userId) === null) return null;
+
+    // Everyone at the table who asks gets the same new game.
+    let next = this.rematches.get(gameId);
+    if (!next) {
+      const state = game.state as unknown as CassinoState;
+      next = this.createCassinoGame(game.seats as any, userId, {
+        cassinoMode: game.cassinoMode as CassinoMatchMode,
+        targetScore: state.targetScore,
+        starterSeat: loserSeat(state),
+        roomId: game.roomId ?? undefined,
+      }).then((created) => created.id);
+      this.rematches.set(gameId, next);
+      next.catch(() => this.rematches.delete(gameId));
+    }
+    return next;
   }
 
   // ---- Rooms ----

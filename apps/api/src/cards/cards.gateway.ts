@@ -15,7 +15,7 @@ import { PrismaService } from '../prisma.service';
 import { FriendsService } from '../friends/friends.service';
 import { sendCategorizedPush } from '../common/push';
 import { NotificationsService } from '../notifications/notifications.service';
-import { Card, CassinoMatchMode } from '@mxit2/types';
+import { Card, CassinoMatchMode, legalMoves, tableError } from '@mxit2/types';
 
 const AI_STEP_DELAY_MS = 1200;
 const TURN_TIMEOUT_MS = 45_000;
@@ -119,9 +119,11 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
             : null;
         }
       } else {
-        const hand = state.seats[seatIndex].hand as Card[];
-        if (hand[0]) {
-          result = await this.cards.cassinoPlay(gameId, seat.userId ?? '', 'trail', hand[0]);
+        // Throwing a card is not always allowed (a build ties you), so ask the rules.
+        const moves = legalMoves(state, seatIndex);
+        const move = moves.find((m) => m.kind === 'trail') ?? moves[0];
+        if (move) {
+          result = await this.cards.cassinoPlay(gameId, seat.userId ?? '', move.kind, move.card, move.targetIds, move.buildValue);
         }
       }
       this.server.to(gameId).emit('turn_timer_expired', { gameId, seatIndex });
@@ -165,6 +167,7 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
       jokersEnabled?: boolean;
       cassinoMode?: CassinoMatchMode;
       targetScore?: number;
+      players?: number;
     },
     @ConnectedSocket() client: Socket,
   ) {
@@ -172,8 +175,23 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
       jokersEnabled: data.jokersEnabled,
       cassinoMode: data.cassinoMode,
       targetScore: data.targetScore,
+      players: data.players,
     });
     client.emit('game_created', { gameId: game.id });
+  }
+
+  @SubscribeMessage('cassino_rematch')
+  async handleCassinoRematch(
+    @MessageBody() data: { gameId: string; userId: string },
+    @ConnectedSocket() client: Socket,
+  ) {
+    const gameId = await this.cards.cassinoRematch(data.gameId, data.userId);
+    if (!gameId) {
+      client.emit('invalid_action', { reason: 'This game cannot be played again' });
+      return;
+    }
+    client.emit('rematch_started', { gameId });
+    client.to(data.gameId).emit('rematch_ready', { gameId });
   }
 
   // ---- Rooms ----
@@ -238,7 +256,7 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
 
   @SubscribeMessage('start_room_game')
   async handleStartRoomGame(
-    @MessageBody() data: { roomId: string; hostId: string },
+    @MessageBody() data: { roomId: string; hostId: string; cassinoMode?: CassinoMatchMode },
     @ConnectedSocket() client: Socket,
   ) {
     const room = await this.cards.getRoom(data.roomId);
@@ -253,6 +271,14 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
     }
     const seats = participants.map(([userId, p]) => ({ userId, displayName: p.displayName, isAI: false }));
     const settings = room.settings as any;
+    const cassinoMode: CassinoMatchMode = data.cassinoMode ?? settings?.cassinoMode ?? 'ONE_V_ONE';
+    if (room.mode === 'CASSINO') {
+      const problem = tableError(seats.length, cassinoMode === 'TWO_V_TWO' ? 'TWO_V_TWO' : 'FFA');
+      if (problem) {
+        client.emit('invalid_action', { reason: problem });
+        return;
+      }
+    }
     const game =
       room.mode === 'FIVE_CARDS'
         ? await this.cards.createFiveCardsGame(seats, data.hostId, {
@@ -260,8 +286,8 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
             roomId: room.id,
           })
         : await this.cards.createCassinoGame(seats, data.hostId, {
-            cassinoMode: settings?.cassinoMode ?? 'ONE_V_ONE',
-            targetScore: settings?.targetScore ?? 11,
+            cassinoMode,
+            targetScore: settings?.targetScore ?? 0,
             roomId: room.id,
           });
     await this.prisma.cardRoom.update({ where: { id: room.id }, data: { status: 'active' } });
@@ -459,13 +485,10 @@ export class CardsGateway implements OnGatewayInit, OnGatewayDisconnect {
           : await this.cards.playCassinoAITurn(gameId);
       if (updated?.game) {
         await this.broadcastGame(gameId, updated.game);
-        // Cassino AI may need to act again immediately if its turn continues
-        // (e.g. after a redeal or an intermediate build step in future rules).
-        if (updated.game.state.currentSeat === aiSeat && updated.game.status === 'active') {
-          this.aiRunning.delete(gameId);
-          await this.maybeRunAI(gameId, updated.game);
-          return;
-        }
+        // The next turn may be another bot's; this returns at once if it is not.
+        this.aiRunning.delete(gameId);
+        await this.maybeRunAI(gameId, updated.game);
+        return;
       }
     } finally {
       this.aiRunning.delete(gameId);

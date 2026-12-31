@@ -48,7 +48,7 @@ export class CardsAiToolsProvider implements OnModuleInit {
           handler: (ctx, input) =>
             this.cards.startAIGame('CASSINO', ctx.userId, 'You', input?.difficulty ?? 'medium', {
               cassinoMode: 'ONE_V_ONE',
-              targetScore: input?.targetScore ?? 11,
+              targetScore: input?.targetScore ?? 0,
             }),
           describeResult: (_i, output: any) => `Started Cassino game ${output.id}.`,
         },

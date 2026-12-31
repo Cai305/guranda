@@ -40,7 +40,7 @@ export const GAMES: GameEntry[] = [
   {
     id: 'cassino',
     name: 'Cassino',
-    blurb: 'South African house rules — capture, build, and sweep the table for points.',
+    blurb: 'South African Cassino, also called Top 10 — capture, build and take from your opponents.',
     icon: 'grid',
     gradient: ['#F59E0B', '#FBBF24'],
     live: true,

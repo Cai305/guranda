@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,13 +16,22 @@ const DIFFICULTIES: { key: Difficulty; label: string }[] = [
   { key: 'medium', label: 'Medium' },
   { key: 'hard', label: 'Hard' },
 ];
-const TARGET_SCORES = [11, 21, 31, 51];
+// 0 is a single game, the normal way to play; the others keep dealing games.
+const TARGET_SCORES = [{ score: 0, label: '1 game' }, { score: 11, label: 'To 11' }, { score: 21, label: 'To 21' }, { score: 31, label: 'To 31' }];
+const TABLES = [
+  { key: 'duel', label: '1 vs 1', players: 2, teams: false, deal: '10 cards each, then 10 more. Two deals.' },
+  { key: 'three', label: '3 players', players: 3, teams: false, deal: '13 cards each and 1 on the table. One deal.' },
+  { key: 'four', label: '4 players', players: 4, teams: false, deal: '10 cards each, everyone for themselves. One deal.' },
+  { key: 'teams', label: '2 vs 2', players: 4, teams: true, deal: '10 cards each. Your partner sits across. One deal.' },
+];
 
 export default function CassinoLobbyScreen({ navigation }: any) {
   const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
-  const [targetScore, setTargetScore] = useState(11);
+  const [targetScore, setTargetScore] = useState(0);
+  const [tableKey, setTableKey] = useState('duel');
+  const table = TABLES.find((t) => t.key === tableKey)!;
   const [startingAI, setStartingAI] = useState(false);
   const [searching, setSearching] = useState(false);
 
@@ -51,7 +60,8 @@ export default function CassinoLobbyScreen({ navigation }: any) {
       userId: user.userId,
       displayName,
       difficulty,
-      cassinoMode: 'ONE_V_ONE',
+      cassinoMode: table.teams ? 'TWO_V_TWO' : table.players === 2 ? 'ONE_V_ONE' : 'FFA',
+      players: table.players,
       targetScore,
     });
   };
@@ -68,7 +78,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
   };
 
   const playOffline = () => {
-    navigation.navigate('CassinoGame', { offline: true, difficulty, targetScore });
+    navigation.navigate('CassinoGame', { offline: true, difficulty, targetScore, players: table.players, teams: table.teams });
   };
 
   const { theme } = useTheme();
@@ -80,7 +90,13 @@ export default function CassinoLobbyScreen({ navigation }: any) {
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
       paddingHorizontal: SPACING.lg, paddingVertical: SPACING.md,
     },
-    content: { padding: SPACING.lg, gap: SPACING.md },
+    content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 100 },
+    rules: {
+      backgroundColor: COLORS.glass, borderWidth: 1, borderColor: COLORS.glassBorder,
+      borderRadius: RADIUS.md, padding: SPACING.md, gap: 4,
+    },
+    rule: { color: COLORS.textMuted, fontSize: 12, lineHeight: 18 },
+    ruleStrong: { color: COLORS.text, fontWeight: '700', fontSize: 13 },
     sectionLabel: { ...TYPOGRAPHY.label, marginBottom: 4 },
     chipRow: { flexDirection: 'row', gap: SPACING.sm, flexWrap: 'wrap' },
     chip: {
@@ -125,16 +141,36 @@ export default function CassinoLobbyScreen({ navigation }: any) {
         <View style={{ width: 40 }} />
       </View>
 
-      <View style={styles.content}>
-        <Text style={styles.sectionLabel}>Target Score</Text>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.sectionLabel}>Table</Text>
         <View style={styles.chipRow}>
-          {TARGET_SCORES.map((score) => (
+          {TABLES.map((t) => (
+            <TouchableOpacity
+              key={t.key}
+              style={[styles.chip, tableKey === t.key && styles.chipActive]}
+              onPress={() => setTableKey(t.key)}
+            >
+              <Text style={[styles.chipText, tableKey === t.key && styles.chipTextActive]}>{t.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.rules}>
+          <Text style={styles.ruleStrong}>{table.deal}</Text>
+          <Text style={styles.rule}>The loser of the last game starts; the first game is tossed.</Text>
+          <Text style={styles.rule}>You can take the top card of an opponent's pile.</Text>
+          <Text style={styles.rule}>With a build on the table you cannot just throw a card.</Text>
+          <Text style={styles.rule}>Also called Top 10: 40 cards, ace to 10. A gold dot marks a card that scores on its own.</Text>
+        </View>
+
+        <Text style={styles.sectionLabel}>Match</Text>
+        <View style={styles.chipRow}>
+          {TARGET_SCORES.map(({ score, label }) => (
             <TouchableOpacity
               key={score}
               style={[styles.chip, targetScore === score && styles.chipActive]}
               onPress={() => setTargetScore(score)}
             >
-              <Text style={[styles.chipText, targetScore === score && styles.chipTextActive]}>{score}</Text>
+              <Text style={[styles.chipText, targetScore === score && styles.chipTextActive]}>{label}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -157,7 +193,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
             {startingAI ? <ActivityIndicator color="#1E0A38" /> : (
               <>
                 <Ionicons name="hardware-chip" size={18} color="#1E0A38" />
-                <Text style={styles.primaryBtnText}>Play vs AI (1v1)</Text>
+                <Text style={styles.primaryBtnText}>Play vs bots ({table.label})</Text>
               </>
             )}
           </LinearGradient>
@@ -183,14 +219,14 @@ export default function CassinoLobbyScreen({ navigation }: any) {
 
         <TouchableOpacity style={styles.tertiaryBtn} onPress={() => navigation.popTo('CardsHome')}>
           <Ionicons name="people" size={16} color={COLORS.textMuted} />
-          <Text style={styles.tertiaryBtnText}>2v2 partners, free-for-all & rooms</Text>
+          <Text style={styles.tertiaryBtnText}>Play friends in a room</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.tertiaryBtn} onPress={playOffline}>
           <Ionicons name="airplane" size={16} color={COLORS.textMuted} />
           <Text style={styles.tertiaryBtnText}>Offline practice (no network)</Text>
         </TouchableOpacity>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }

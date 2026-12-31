@@ -85,7 +85,7 @@ export default function CardsHomeScreen({ navigation }: any) {
         mode,
         isPrivate: false,
         maxSeats: mode === 'CASSINO' ? 4 : 6,
-        settings: mode === 'FIVE_CARDS' ? { jokersEnabled: false } : { targetScore: 11, cassinoMode: 'ONE_V_ONE' },
+        settings: mode === 'FIVE_CARDS' ? { jokersEnabled: false } : { targetScore: 0, cassinoMode: 'ONE_V_ONE' },
       });
     });
     sock.on('room_created', (data: { roomId: string; roomCode: string }) => {
