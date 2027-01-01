@@ -12,8 +12,11 @@
 // by a toss. On a turn a player captures, builds, extends/takes over
 // a build, or trails a card. The top card of an opponent's captured
 // pile can be captured along with table cards, and a player with a
-// build on the table may not just trail (except in the second deal). When the deck is spent the last
-// capturer takes what is left and the 11-point table is applied.
+// build on the table may not just trail (except in the second deal).
+// When the deck is spent the last capturer takes what is left.
+// Scoring (the published South African table, pagat.com):
+//   most cards 2 (1 each if tied)   five or more spades 1
+//   10 of diamonds 2                2 of spades 1          each ace 1
 // With a match target set, games are played until a side reaches it.
 // ============================================================
 
@@ -48,9 +51,9 @@ export interface CassinoSeat {
 export interface ScoreBreakdown {
   aces: number;
   twoSpades: number;
-  fiveSpades: number;
   tenDiamonds: number;
-  mostSpades: number;
+  /** 1 for holding five or more spades. */
+  spadePoint: number;
   mostCards: number;
 }
 
@@ -583,7 +586,7 @@ export function detectSweep(beforeTableAndBuildLen: number, afterTableAndBuildLe
   return beforeTableAndBuildLen > 0 && afterTableAndBuildLen === 0;
 }
 
-// ---- Round end + 11-point SA scoring ----
+// ---- Round end + South African scoring ----
 
 function teamOf(state: CassinoState, seatIndex: number): number {
   return state.mode === 'TWO_V_TWO' ? (state.seats[seatIndex].team ?? seatIndex % 2) : seatIndex;
@@ -606,45 +609,32 @@ export function scoreRound(state: CassinoState): CassinoGroupResult[] {
     breakdowns.set(groupId, {
       aces: 0,
       twoSpades: 0,
-      fiveSpades: 0,
       tenDiamonds: 0,
-      mostSpades: 0,
+      spadePoint: 0,
       mostCards: 0,
     });
   }
 
-  // Per-card fixed points: 4 aces (1 each), 2S, 5S, 10D (2pts).
+  // Fixed points: the aces (1 each), 2S, 10D (2pts) and holding 5+ spades.
   for (const [groupId, g] of groups) {
     const bd = breakdowns.get(groupId)!;
     bd.aces = g.pile.filter((c) => c.rank === 1).length;
     bd.twoSpades = g.pile.some((c) => c.rank === 2 && c.suit === 'S') ? 1 : 0;
-    bd.fiveSpades = g.pile.some((c) => c.rank === 5 && c.suit === 'S') ? 1 : 0;
     bd.tenDiamonds = g.pile.some((c) => c.rank === 10 && c.suit === 'D') ? 2 : 0;
+    bd.spadePoint = g.pile.filter((c) => c.suit === 'S').length >= 5 ? 1 : 0;
   }
 
-  // Most spades (1pt, split on a tie).
-  const spadeCounts = [...groups.entries()].map(([groupId, g]) => ({
-    groupId,
-    count: g.pile.filter((c) => c.suit === 'S').length,
-  }));
-  const maxSpades = Math.max(...spadeCounts.map((s) => s.count), 0);
-  const spadeWinners = maxSpades > 0 ? spadeCounts.filter((s) => s.count === maxSpades) : [];
-  for (const w of spadeWinners) {
-    breakdowns.get(w.groupId)!.mostSpades = 1 / spadeWinners.length;
-  }
-
-  // Most cards (1pt for exactly 20, 2pts for >20; split on a tie).
+  // Most cards (2pts; 1 each when tied).
   const cardCounts = [...groups.entries()].map(([groupId, g]) => ({ groupId, count: g.pile.length }));
   const maxCards = Math.max(...cardCounts.map((c) => c.count), 0);
   const cardWinners = maxCards > 0 ? cardCounts.filter((c) => c.count === maxCards) : [];
-  const mostCardsPoints = maxCards > 20 ? 2 : maxCards === 20 ? 1 : 0;
   for (const w of cardWinners) {
-    if (mostCardsPoints > 0) breakdowns.get(w.groupId)!.mostCards = mostCardsPoints / cardWinners.length;
+    breakdowns.get(w.groupId)!.mostCards = cardWinners.length === 1 ? 2 : 1;
   }
 
   for (const [groupId, entry] of groups) {
     const bd = breakdowns.get(groupId)!;
-    const points = bd.aces + bd.twoSpades + bd.fiveSpades + bd.tenDiamonds + bd.mostSpades + bd.mostCards;
+    const points = bd.aces + bd.twoSpades + bd.tenDiamonds + bd.spadePoint + bd.mostCards;
     results.push({
       groupId,
       seatIndexes: entry.seatIndexes,
@@ -753,7 +743,6 @@ function scoreValueOfCards(cards: Card[]): number {
   for (const c of cards) {
     if (c.rank === 1) score += 3; // aces are valuable (1pt each + denies opponent)
     if (c.rank === 2 && c.suit === 'S') score += 2;
-    if (c.rank === 5 && c.suit === 'S') score += 2;
     if (c.rank === 10 && c.suit === 'D') score += 3;
     if (c.suit === 'S') score += 1;
     score += 0.5; // most-cards bonus pressure

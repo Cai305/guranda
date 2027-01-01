@@ -159,6 +159,7 @@ export default function CassinoLobbyScreen({ navigation }: any) {
           <Text style={styles.rule}>The loser of the last game starts; the first game is tossed.</Text>
           <Text style={styles.rule}>You can take the top card of an opponent's pile.</Text>
           <Text style={styles.rule}>With a build on the table you cannot just throw a card.</Text>
+          <Text style={styles.rule}>Points: most cards 2, 10♦ 2, each ace 1, 2♠ 1, five or more spades 1.</Text>
           <Text style={styles.rule}>Also called Top 10: 40 cards, ace to 10. A gold dot marks a card that scores on its own.</Text>
         </View>
 

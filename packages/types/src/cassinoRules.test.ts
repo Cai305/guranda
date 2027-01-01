@@ -319,7 +319,7 @@ describe('detectSweep', () => {
   });
 });
 
-describe('scoreRound — 11-point SA scoring', () => {
+describe('scoreRound — South African scoring', () => {
   it('awards 1 point per ace, up to 4', () => {
     const state = baseState();
     state.seats[0].capturedPile = [c('S', 1), c('H', 1), c('D', 1), c('C', 1)];
@@ -328,13 +328,12 @@ describe('scoreRound — 11-point SA scoring', () => {
     expect(seat0.breakdown.aces).toBe(4);
   });
 
-  it('awards 1 point for 2 of spades and 1 for 5 of spades', () => {
+  it('awards 1 point for 2 of spades and nothing for 5 of spades', () => {
     const state = baseState();
     state.seats[0].capturedPile = [c('S', 2), c('S', 5)];
-    const results = scoreRound(state);
-    const seat0 = results.find((r) => r.seatIndexes.includes(0))!;
+    const seat0 = scoreRound(state)[0];
     expect(seat0.breakdown.twoSpades).toBe(1);
-    expect(seat0.breakdown.fiveSpades).toBe(1);
+    expect(seat0.breakdown.spadePoint).toBe(0);
   });
 
   it('awards 2 points for 10 of diamonds', () => {
@@ -345,60 +344,37 @@ describe('scoreRound — 11-point SA scoring', () => {
     expect(seat0.breakdown.tenDiamonds).toBe(2);
   });
 
-  it('awards most-spades and most-cards to the seat with more of each', () => {
+  it('gives a spade point to every side holding five or more', () => {
     const state = baseState();
-    state.seats[0].capturedPile = [c('S', 3), c('S', 4), c('S', 6), c('H', 9)];
+    state.seats[0].capturedPile = [c('S', 1), c('S', 3), c('S', 4), c('S', 6), c('S', 7)];
+    state.seats[1].capturedPile = [c('S', 2), c('S', 5), c('S', 8), c('S', 9), c('S', 10)];
+    expect(scoreRound(state).map((r) => r.breakdown.spadePoint)).toEqual([1, 1]);
+    state.seats[1].capturedPile.pop();
+    expect(scoreRound(state).map((r) => r.breakdown.spadePoint)).toEqual([1, 0]);
+  });
+
+  it('gives 2 points for the most cards, however few that is', () => {
+    const state = newMatch(players(4), 'FFA');
+    state.seats[0].capturedPile = [c('H', 3), c('H', 4), c('H', 6)];
     state.seats[1].capturedPile = [c('D', 8)];
-    const results = scoreRound(state);
-    const seat0 = results.find((r) => r.seatIndexes.includes(0))!;
-    const seat1 = results.find((r) => r.seatIndexes.includes(1))!;
-    expect(seat0.breakdown.mostSpades).toBe(1);
-    expect(seat0.breakdown.mostCards).toBe(0); // only 4 cards, no most-cards bonus below 20
-    expect(seat1.breakdown.mostSpades).toBe(0);
+    expect(scoreRound(state).map((r) => r.breakdown.mostCards)).toEqual([2, 0, 0, 0]);
   });
 
-  it('splits the most-spades point on a tie', () => {
+  it('gives 1 point each when the most cards are tied', () => {
+    const state = newMatch(players(3), 'FFA');
+    state.seats[0].capturedPile = [c('H', 3), c('H', 4)];
+    state.seats[1].capturedPile = [c('D', 8), c('D', 9)];
+    state.seats[2].capturedPile = [c('C', 8)];
+    expect(scoreRound(state).map((r) => r.breakdown.mostCards)).toEqual([1, 1, 0]);
+  });
+
+  it('hands out 10 points when one side has five spades and the other does not', () => {
+    const deck = (['S', 'H', 'D', 'C'] as const).flatMap((suit) => Array.from({ length: 10 }, (_, i) => c(suit, i + 1)));
     const state = baseState();
-    state.seats[0].capturedPile = [c('S', 3)];
-    state.seats[1].capturedPile = [c('S', 4)];
-    const results = scoreRound(state);
-    const seat0 = results.find((r) => r.seatIndexes.includes(0))!;
-    const seat1 = results.find((r) => r.seatIndexes.includes(1))!;
-    expect(seat0.breakdown.mostSpades).toBe(0.5);
-    expect(seat1.breakdown.mostSpades).toBe(0.5);
-  });
-
-  it('awards 1 point for exactly 20 cards, 2 points for more than 20', () => {
-    const twentyCards = Array.from({ length: 20 }, (_, i) => c('H', (i % 10) + 1));
-    const state1 = baseState();
-    state1.seats[0].capturedPile = twentyCards;
-    state1.seats[1].capturedPile = Array.from({ length: 12 }, (_, i) => c('D', (i % 10) + 1));
-    const r1 = scoreRound(state1);
-    expect(r1.find((r) => r.seatIndexes.includes(0))!.breakdown.mostCards).toBe(1);
-
-    const twentyOneCards = Array.from({ length: 21 }, (_, i) => c('H', (i % 10) + 1));
-    const state2 = baseState();
-    state2.seats[0].capturedPile = twentyOneCards;
-    state2.seats[1].capturedPile = Array.from({ length: 11 }, (_, i) => c('D', (i % 10) + 1));
-    const r2 = scoreRound(state2);
-    expect(r2.find((r) => r.seatIndexes.includes(0))!.breakdown.mostCards).toBe(2);
-  });
-
-  it('total points across all seats sum to 11 when there are no ties', () => {
-    const state = baseState();
-    state.seats[0].capturedPile = [
-      c('S', 1),
-      c('H', 1),
-      c('D', 1),
-      c('S', 2),
-      c('S', 5),
-      c('D', 10),
-      ...Array.from({ length: 15 }, (_, i) => c('C', (i % 9) + 3)),
-    ];
-    state.seats[1].capturedPile = [c('C', 1), c('D', 3)];
-    const results = scoreRound(state);
-    const total = results.reduce((acc, r) => acc + r.points, 0);
-    expect(total).toBe(11);
+    state.seats[0].capturedPile = deck.slice(0, 25);
+    state.seats[1].capturedPile = deck.slice(25);
+    const total = scoreRound(state).reduce((acc, r) => acc + r.points, 0);
+    expect(total).toBe(10);
   });
 });
 

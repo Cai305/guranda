@@ -5,11 +5,10 @@ import type { CassinoGroupResult } from '../../../games/cards/engine';
 
 const ROWS: { label: string; value: (r: CassinoGroupResult) => string | number }[] = [
   { label: 'Cards', value: (r) => `${r.cards}  (+${r.breakdown.mostCards})` },
-  { label: 'Spades', value: (r) => `${r.spades}  (+${r.breakdown.mostSpades})` },
+  { label: 'Spades', value: (r) => `${r.spades}  (+${r.breakdown.spadePoint})` },
   { label: 'Aces', value: (r) => r.breakdown.aces },
   { label: '10♦', value: (r) => r.breakdown.tenDiamonds },
   { label: '2♠', value: (r) => r.breakdown.twoSpades },
-  { label: '5♠', value: (r) => r.breakdown.fiveSpades },
 ];
 
 interface Props {

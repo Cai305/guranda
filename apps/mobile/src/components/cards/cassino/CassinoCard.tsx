@@ -10,9 +10,9 @@ export function cardName(card: Card): string {
   return `${RANK_LABEL[card.rank] ?? card.rank}${SUIT_GLYPH[card.suit]}`;
 }
 
-/** Cards that score on their own: the aces, 2♠, 5♠ and 10♦. */
+/** Cards that score on their own: the aces, 2♠ and 10♦. */
 export function isPointCard(card: Card): boolean {
-  return card.rank === 1 || (card.suit === 'S' && (card.rank === 2 || card.rank === 5)) || (card.suit === 'D' && card.rank === 10);
+  return card.rank === 1 || (card.suit === 'S' && card.rank === 2) || (card.suit === 'D' && card.rank === 10);
 }
 
 export const CARD_SIZES = {
